@@ -2121,6 +2121,14 @@ int main(void) {
     mir[14] = 0u;          /* dbg_st:  (enq_cnt<<16)|fsa_state */
     mir[15] = 0u;          /* dbg_deq: deq_cnt */
 
+#if defined(FSA_V107_SEQ) && !defined(FSA_HOST_TEST)
+    if (FSA_MMIO_READ(FSA_REG_SEQ_MAGIC) != FSA_SEQ_MAGIC_VAL) {
+        mir[3] = 107u;
+        mir[1] = 0xFA5AEEEEu;
+        for (;;) { __asm__ volatile("wfi"); }
+    }
+#endif
+
     fsa_fc_init();
     fsa_fc_status = 0;
     if (fsa_reset_semaphores(FSA_FC_SPINS) != 0) {

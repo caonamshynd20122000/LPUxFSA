@@ -22,6 +22,7 @@ ${REPO}/hdl/verilog/fsa/MatrixEngineController.sv
 ${REPO}/hdl/verilog/fsa/OutputDelayer.sv
 ${REPO}/hdl/verilog/fsa/PE.sv
 ${REPO}/hdl/verilog/fsa/Queue256_UInt32.sv
+${REPO}/hdl/verilog/fsa/Queue16_DMAInstruction.sv
 ${REPO}/hdl/verilog/fsa/Queue2_DMAInstruction.sv
 ${REPO}/hdl/verilog/fsa/Queue2_RegMapperOutput.sv
 ${REPO}/hdl/verilog/fsa/Queue2_UInt64.sv
@@ -74,6 +75,7 @@ ${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_f
 ${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_fpga_chip_zcu102_0.1/synth-vivado/src/lowrisc_prim_subreg_0/rtl/prim_subreg_pkg.sv
 ${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_fpga_chip_zcu102_0.1/synth-vivado/src/lowrisc_prim_util_0.1/rtl/prim_util_pkg.sv
 ${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_fpga_chip_zcu102_0.1/synth-vivado/src/lpuv2_ip_lpu_tlul_0.1/lpu_tlul_pkg_128.sv
+${REPO}/fpga/rtl/fsa_ktile_sequencer.sv
 ${REPO}/fpga/rtl/lpu_soc.sv
 ${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_fpga_chip_zcu102_0.1/synth-vivado/src/lowrisc_prim_alert_0/rtl/prim_alert_pkg.sv
 ${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_fpga_chip_zcu102_0.1/synth-vivado/src/lowrisc_prim_alert_0/rtl/prim_alert_sender.sv

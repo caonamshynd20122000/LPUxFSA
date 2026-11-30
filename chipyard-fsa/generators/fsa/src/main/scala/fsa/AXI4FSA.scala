@@ -135,8 +135,8 @@ class AXI4FSA[E <: Data : Arithmetic, A <: Data : Arithmetic](val ev: Arithmetic
     rawInstQueue.io.deq.ready := decoder.io.in.ready && is_active
 
     val mxInst = Queue(decoder.io.outMx, entries = fsaParams.mxInflight, pipe = true)
-    // DMA has its own load/store queues inside it
-    val dmaInst = Queue(decoder.io.outDMA, pipe = true)
+    // DMA has its own load/store queues inside it; 16 entries avoids Decoder HoL stall (WP1 v107_wp1)
+    val dmaInst = Queue(decoder.io.outDMA, entries = 16, pipe = true)
 
     val dmaDone = !(decoder.io.outDMA.valid || dmaInst.valid || dma.module.io.busy)
     val mxDone = !(decoder.io.outMx.valid || mxInst.valid || fsa.io.busy)

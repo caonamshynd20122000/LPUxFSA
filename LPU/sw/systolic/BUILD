@@ -1631,3 +1631,34 @@ lpu_v2_binary(
         "//fpga:rom_gloss",
     ],
 )
+
+lpu_v2_binary(
+    name = "gpt2_mdsl_126_v107_wp1_fpga",
+    srcs = ["gpt2_mdsl_126_fpga.c"],
+    hdrs = [
+        "gpt2_weights_mdsl.h",
+        "mdsl_cases_126.h",
+        "fsa_driver.h",
+        "fsa_fc.h",
+    ],
+    copts = [
+        "-O3",
+        "-fno-tree-vectorize",
+        "-fno-tree-loop-distribute-patterns",
+        "-DFSA_FUSED_FC_RQ",
+        "-DGPT2_DYNAMIC_ACT_SCALE",
+        "-DGPT2_INF_LOGITS_AT_SRAM=0x20000000",
+        "-DGPT2_INF_MAX_VOCAB=50272",
+        "-DLPU_FSA",
+        "-DFSA_V107_SEQ",
+        "-DFSA_V330_BATCH_K24=8",
+        "-DFSA_V330_BATCH_K96=4",
+    ],
+    semihosting = False,
+    crt = "//fpga:rom_boot_crt0",
+    linker_script = "//fpga:sw/rom_boot/itcm_highmem_16k_stack.ld",
+    deps = [
+        ":gpt2_inference",
+        "//fpga:rom_gloss",
+    ],
+)

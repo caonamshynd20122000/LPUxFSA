@@ -20,6 +20,23 @@
 #define FSA_REG_ENQ_CNT     (FSA_BASE + 0x02Cu)
 #define FSA_REG_DEQ_CNT     (FSA_BASE + 0x030u)
 
+/* WP1 (v107_wp1): Hardware K-Tile Micro-Sequencer CSRs (0x34 .. 0x48) */
+#define FSA_REG_SEQ_W_BASE   (FSA_BASE + 0x034u)  /* R/W: 32-bit DDR4 base address of weight tensor      */
+#define FSA_REG_SEQ_A_BASE   (FSA_BASE + 0x038u)  /* R/W: a_spad_base (M=1) or a_tiled_base SRAM (M=32)  */
+#define FSA_REG_SEQ_CFG      (FSA_BASE + 0x03Cu)  /* R/W: [1:0]mode [11:4]K [19:12]B [27:20]acc0 [30:28] */
+#define FSA_REG_SEQ_OUT_BASE (FSA_BASE + 0x040u)  /* R/W: 32-bit SRAM destination address for Store C    */
+#define FSA_REG_SEQ_GO       (FSA_BASE + 0x044u)  /* W  : bit[0]=1 triggers HW sequencer launch          */
+#define FSA_REG_SEQ_STATUS   (FSA_BASE + 0x044u)  /* R  : {11'd0, state[3:0], words_pushed[15:0], busy}  */
+#define FSA_REG_SEQ_MAGIC    (FSA_BASE + 0x048u)  /* R  : constant 0x53455107 ("SEQ\x07")                */
+
+#define FSA_SEQ_MAGIC_VAL    0x53455107u
+#define FSA_SEQ_MODE_M1_S4   0u
+#define FSA_SEQ_MODE_M1_S3   1u
+#define FSA_SEQ_MODE_M32     2u
+#define FSA_SEQ_FLG_STORE_C  (1u << 28)
+#define FSA_SEQ_FLG_STOP     (1u << 29)
+#define FSA_SEQ_FLG_START    (1u << 30)
+
 #define FSA_STATE_IDLE      0u
 #define FSA_STATE_ACTIVE    1u
 #define FSA_STATE_DONE      2u
@@ -133,6 +150,30 @@ static inline uint32_t fsa_get_state(void) {
     return FSA_MMIO_READ(FSA_REG_STATE);
 }
 
+/* WP1 (v107_wp1): Wait until HW K-tile sequencer finishes pushing and drains all B acks */
+static inline void fsa_v107_seq_wait_idle(void) {
+    while (FSA_MMIO_READ(FSA_REG_SEQ_STATUS) & 1u) {}
+}
+
+/* WP1 (v107_wp1): Configure CSRs 0x34..0x40 and fire 0x44 SEQ_GO (5 MMIO writes total) */
+static inline void fsa_v107_seq_launch(
+    uint32_t mode, uint32_t w_base, uint32_t a_base,
+    uint32_t k_tiles, uint32_t batch_n, uint32_t acc_row0,
+    uint32_t out_base, uint32_t flags)
+{
+    fsa_v107_seq_wait_idle();
+    uint32_t cfg = (mode & 3u)
+                 | ((k_tiles  & 0xFFu) << 4)
+                 | ((batch_n  & 0xFFu) << 12)
+                 | ((acc_row0 & 0xFFu) << 20)
+                 | flags;
+    FSA_MMIO_WRITE(FSA_REG_SEQ_W_BASE,   w_base);
+    FSA_MMIO_WRITE(FSA_REG_SEQ_A_BASE,   a_base);
+    FSA_MMIO_WRITE(FSA_REG_SEQ_CFG,      cfg);
+    FSA_MMIO_WRITE(FSA_REG_SEQ_OUT_BASE, out_base);
+    FSA_MMIO_WRITE(FSA_REG_SEQ_GO,       1u);
+}
+
 /* =========================================================================
  * Interrupt Control via PLIC
  * ========================================================================= */
@@ -145,6 +186,9 @@ static inline void fsa_plic_init(void) {
 }
 
 static inline void fsa_poll_done(void) {
+#if defined(FSA_V107_SEQ) && !defined(FSA_HOST_TEST)
+    fsa_v107_seq_wait_idle();
+#endif
     while ((fsa_get_state() & 3u) != FSA_STATE_DONE) {}
 }
 
@@ -281,6 +325,9 @@ static inline void fsa_push_dma(uint8_t func, int is_accum,
  * ========================================================================= */
 /* Poll until FSA_REG_STATE == want.  Returns 0 on success, -1 on timeout. */
 static inline int fsa_poll_state(uint32_t want, uint32_t max_polls) {
+#if defined(FSA_V107_SEQ) && !defined(FSA_HOST_TEST)
+    fsa_v107_seq_wait_idle();
+#endif
     while (max_polls--) {
         if ((fsa_get_state() & 3u) == want) return 0;
     }
@@ -884,6 +931,11 @@ static __attribute__((noinline, unused)) void fsa_v330_batch_push_ntile_s4(
     uint32_t w_base, uint32_t k_tiles, uint32_t a_spad_base,
     uint32_t batch_n, uint32_t out_buf_addr, uint32_t spins)
 {
+#if defined(FSA_V107_SEQ) && !defined(FSA_HOST_TEST)
+    (void)spins;
+    fsa_v107_seq_launch(FSA_SEQ_MODE_M1_S4, w_base, a_spad_base, k_tiles, batch_n, 0u, out_buf_addr,
+                        FSA_SEQ_FLG_START | FSA_SEQ_FLG_STORE_C | FSA_SEQ_FLG_STOP);
+#else
     const uint32_t nt_stride = k_tiles << 10; /* k_tiles * 1024 B */
     fsa_v330_batch_begin(spins);
     for (uint32_t j = 0u; j < batch_n; j++) {
@@ -891,12 +943,18 @@ static __attribute__((noinline, unused)) void fsa_v330_batch_push_ntile_s4(
         w_base += nt_stride;
     }
     fsa_v330_batch_end(batch_n, out_buf_addr);
+#endif
 }
 
 static __attribute__((noinline, unused)) void fsa_v330_batch_push_ntile_s3(
     uint32_t w_base, uint32_t k_tiles, uint32_t a_spad_base,
     uint32_t batch_n, uint32_t out_buf_addr, uint32_t spins)
 {
+#if defined(FSA_V107_SEQ) && !defined(FSA_HOST_TEST)
+    (void)spins;
+    fsa_v107_seq_launch(FSA_SEQ_MODE_M1_S3, w_base, a_spad_base, k_tiles, batch_n, 0u, out_buf_addr,
+                        FSA_SEQ_FLG_START | FSA_SEQ_FLG_STORE_C | FSA_SEQ_FLG_STOP);
+#else
     const uint32_t nt_stride = k_tiles << 10;
     fsa_v330_batch_begin(spins);
     for (uint32_t j = 0u; j < batch_n; j++) {
@@ -904,6 +962,7 @@ static __attribute__((noinline, unused)) void fsa_v330_batch_push_ntile_s3(
         w_base += nt_stride;
     }
     fsa_v330_batch_end(batch_n, out_buf_addr);
+#endif
 }
 
 static inline void fsa_v330_launch_batch(
@@ -955,6 +1014,11 @@ static __attribute__((noinline, noclone, unused)) void fsa_v330_launch_gemm_m32(
     uint32_t w_base, uint32_t a_tiled_base, uint32_t k_tiles,
     uint32_t out_buf_addr, uint32_t spins)
 {
+#if defined(FSA_V107_SEQ) && !defined(FSA_HOST_TEST)
+    (void)spins;
+    fsa_v107_seq_launch(FSA_SEQ_MODE_M32, w_base, a_tiled_base, k_tiles, 1u, 0u, out_buf_addr,
+                        FSA_SEQ_FLG_START | FSA_SEQ_FLG_STORE_C | FSA_SEQ_FLG_STOP);
+#else
 #ifdef FSA_HOST_TEST
 #define FSA__P32(w) fsa_write_word(w)
 #else
@@ -1048,6 +1112,7 @@ static __attribute__((noinline, noclone, unused)) void fsa_v330_launch_gemm_m32(
     FSA__P32(out_buf_addr >> 7);
     FSA__P32(0x1C000000u);
 #undef FSA__P32
+#endif
 }
 
 /* One tile pair: C = A x B^T  (A moving, B stationary), full FSA_N x FSA_N tiles, contiguous.

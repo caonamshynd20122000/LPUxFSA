@@ -1317,7 +1317,7 @@ module AXI4FSA(	// @[generators/fsa/src/main/scala/fsa/AXI4FSA.scala:38:25]
     .io_deq_bits_header_func            (_mxInst_q_io_deq_bits_header_func),
     .io_deq_bits_header_waitPrevAcc     (_mxInst_q_io_deq_bits_header_waitPrevAcc)
   );	// @[src/main/scala/chisel3/util/Decoupled.scala:362:21]
-  Queue2_DMAInstruction dmaInst_q (	// @[src/main/scala/chisel3/util/Decoupled.scala:362:21]
+  Queue16_DMAInstruction dmaInst_q (	// @[WP1 v107_wp1: expanded 2 -> 16 entries to eliminate Decoder HoL stall]
     .clock                              (clock),
     .reset                              (reset),
     .io_enq_ready                       (_dmaInst_q_io_enq_ready),

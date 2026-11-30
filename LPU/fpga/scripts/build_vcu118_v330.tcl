@@ -27,7 +27,7 @@ proc envdef {name default} {
 }
 
 set target_freq  [envdef TARGET_FREQ_MHZ "100"]
-set bit_rev      [envdef BIT_REV "v106"]
+set bit_rev      [envdef BIT_REV "v107_wp1"]
 set build_jobs   [envdef BUILD_JOBS "2"]
 set project_name "lpu_vcu118_${bit_rev}_v330_${target_freq}m"
 set project_dir  "./vivado_vcu118_${bit_rev}_v330_${target_freq}m"
@@ -266,6 +266,7 @@ read_verilog -sv ${root}/fpga/rtl/tlul128_to_axi4_32bit_bridge.sv
 read_verilog -sv ${root}/fpga/rtl/tlul128_to_axi4_256bit_bridge.sv
 read_verilog -sv ${root}/fpga/rtl/ddr4_axi_mux.sv
 read_verilog -sv ${root}/fpga/rtl/fsa_wide_dma.sv
+read_verilog -sv ${root}/fpga/rtl/fsa_ktile_sequencer.sv
 read_verilog -sv ${root}/fpga/rtl/autoboot.sv
 read_verilog -sv ${root}/fpga/rtl/clk_table.sv
 

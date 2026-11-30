@@ -915,13 +915,10 @@ input clk_i,
   );
 
   // -------------------------------------------------------------------------
-  // Supply missing AXI4 response signals omitted by AXI4FSA's RegisterRouter
+  // WP1 (v107_wp1): axi_sys_{bid,bresp,rid,rresp,rlast} are now driven by
+  // fsa_ktile_sequencer i_fsa_sequencer inline between i_tlul_axi4_bridge
+  // and AXI4FSA i_fsa.
   // -------------------------------------------------------------------------
-  assign axi_sys_bid   = 4'b0000;
-  assign axi_sys_bresp = 2'b00;  // 2'b00 = OKAY
-  assign axi_sys_rid   = 4'b0000;
-  assign axi_sys_rresp = 2'b00;  // 2'b00 = OKAY
-  assign axi_sys_rlast = 1'b1;   // Single beat transaction
 
   // -------------------------------------------------------------------------
   // Safe tie-off for legacy SRAM apertures (0x31M, 0x32M, 0x33M) to avoid bus hang
@@ -1074,31 +1071,104 @@ input clk_i,
   );
 
   // -------------------------------------------------------------------------
-  // AXI4FSA 8x8 Hardware Accelerator (DMA channels go through fsa_axi_adapter)
+  // WP1 (v107_wp1): Inline Hardware K-Tile Micro-Sequencer on FSA control bus
+  //   0x00..0x30: 0-cycle passthrough to AXI4FSA (100% v106 compatible)
+  //   0x34..0x48: Internal CSRs (1 word/cycle HW instruction burst emitter)
+  // -------------------------------------------------------------------------
+  logic        fsa_cfg_awvalid, fsa_cfg_awready;
+  logic [15:0] fsa_cfg_awaddr;
+  logic        fsa_cfg_awid;
+  logic        fsa_cfg_wvalid,  fsa_cfg_wready;
+  logic [31:0] fsa_cfg_wdata;
+  logic [3:0]  fsa_cfg_wstrb;
+  logic        fsa_cfg_bvalid,  fsa_cfg_bready;
+  logic        fsa_cfg_arvalid, fsa_cfg_arready;
+  logic [15:0] fsa_cfg_araddr;
+  logic        fsa_cfg_arid;
+  logic [2:0]  fsa_cfg_arsize;
+  logic        fsa_cfg_rvalid,  fsa_cfg_rready;
+  logic [31:0] fsa_cfg_rdata;
+
+  fsa_ktile_sequencer i_fsa_sequencer (
+    .clk_i          (clk_i),
+    .rst_ni         (rst_n),
+
+    .s_axi_awvalid  (axi_sys_awvalid),
+    .s_axi_awready  (axi_sys_awready),
+    .s_axi_awaddr   (axi_sys_awaddr),
+    .s_axi_awid     (axi_sys_awid),
+    .s_axi_awlen    (axi_sys_awlen),
+    .s_axi_awsize   (axi_sys_awsize),
+    .s_axi_awburst  (axi_sys_awburst),
+    .s_axi_wvalid   (axi_sys_wvalid),
+    .s_axi_wready   (axi_sys_wready),
+    .s_axi_wdata    (axi_sys_wdata),
+    .s_axi_wstrb    (axi_sys_wstrb),
+    .s_axi_wlast    (axi_sys_wlast),
+    .s_axi_bvalid   (axi_sys_bvalid),
+    .s_axi_bready   (axi_sys_bready),
+    .s_axi_bid      (axi_sys_bid),
+    .s_axi_bresp    (axi_sys_bresp),
+    .s_axi_arvalid  (axi_sys_arvalid),
+    .s_axi_arready  (axi_sys_arready),
+    .s_axi_araddr   (axi_sys_araddr),
+    .s_axi_arid     (axi_sys_arid),
+    .s_axi_arlen    (axi_sys_arlen),
+    .s_axi_arsize   (axi_sys_arsize),
+    .s_axi_arburst  (axi_sys_arburst),
+    .s_axi_rvalid   (axi_sys_rvalid),
+    .s_axi_rready   (axi_sys_rready),
+    .s_axi_rdata    (axi_sys_rdata),
+    .s_axi_rid      (axi_sys_rid),
+    .s_axi_rresp    (axi_sys_rresp),
+    .s_axi_rlast    (axi_sys_rlast),
+
+    .m_axi_awvalid  (fsa_cfg_awvalid),
+    .m_axi_awready  (fsa_cfg_awready),
+    .m_axi_awaddr   (fsa_cfg_awaddr),
+    .m_axi_awid     (fsa_cfg_awid),
+    .m_axi_wvalid   (fsa_cfg_wvalid),
+    .m_axi_wready   (fsa_cfg_wready),
+    .m_axi_wdata    (fsa_cfg_wdata),
+    .m_axi_wstrb    (fsa_cfg_wstrb),
+    .m_axi_bvalid   (fsa_cfg_bvalid),
+    .m_axi_bready   (fsa_cfg_bready),
+    .m_axi_arvalid  (fsa_cfg_arvalid),
+    .m_axi_arready  (fsa_cfg_arready),
+    .m_axi_araddr   (fsa_cfg_araddr),
+    .m_axi_arid     (fsa_cfg_arid),
+    .m_axi_arsize   (fsa_cfg_arsize),
+    .m_axi_rvalid   (fsa_cfg_rvalid),
+    .m_axi_rready   (fsa_cfg_rready),
+    .m_axi_rdata    (fsa_cfg_rdata)
+  );
+
+  // -------------------------------------------------------------------------
+  // AXI4FSA 32x32 Dual-Mode INT8 Hardware Accelerator
   // -------------------------------------------------------------------------
   AXI4FSA i_fsa (
     .clock                         (clk_i),
     .reset                         (~rst_n),  // Active-high reset
 
-    // Control Slave Interface (mapped to 0x30000000 via i_tlul_axi4_bridge)
-    .auto_config_in_aw_ready       (axi_sys_awready),
-    .auto_config_in_aw_valid       (axi_sys_awvalid),
-    .auto_config_in_aw_bits_id     (axi_sys_awid[0]),
-    .auto_config_in_aw_bits_addr   (axi_sys_awaddr[15:0]),
-    .auto_config_in_w_ready        (axi_sys_wready),
-    .auto_config_in_w_valid        (axi_sys_wvalid),
-    .auto_config_in_w_bits_data    (axi_sys_wdata),
-    .auto_config_in_w_bits_strb    (axi_sys_wstrb),
-    .auto_config_in_b_ready        (axi_sys_bready),
-    .auto_config_in_b_valid        (axi_sys_bvalid),
-    .auto_config_in_ar_ready       (axi_sys_arready),
-    .auto_config_in_ar_valid       (axi_sys_arvalid),
-    .auto_config_in_ar_bits_id     (axi_sys_arid[0]),
-    .auto_config_in_ar_bits_addr   (axi_sys_araddr[15:0]),
-    .auto_config_in_ar_bits_size   (axi_sys_arsize),
-    .auto_config_in_r_ready        (axi_sys_rready),
-    .auto_config_in_r_valid        (axi_sys_rvalid),
-    .auto_config_in_r_bits_data    (axi_sys_rdata),
+    // Control Slave Interface (mapped to 0x30000000 via i_tlul_axi4_bridge -> i_fsa_sequencer)
+    .auto_config_in_aw_ready       (fsa_cfg_awready),
+    .auto_config_in_aw_valid       (fsa_cfg_awvalid),
+    .auto_config_in_aw_bits_id     (fsa_cfg_awid),
+    .auto_config_in_aw_bits_addr   (fsa_cfg_awaddr),
+    .auto_config_in_w_ready        (fsa_cfg_wready),
+    .auto_config_in_w_valid        (fsa_cfg_wvalid),
+    .auto_config_in_w_bits_data    (fsa_cfg_wdata),
+    .auto_config_in_w_bits_strb    (fsa_cfg_wstrb),
+    .auto_config_in_b_ready        (fsa_cfg_bready),
+    .auto_config_in_b_valid        (fsa_cfg_bvalid),
+    .auto_config_in_ar_ready       (fsa_cfg_arready),
+    .auto_config_in_ar_valid       (fsa_cfg_arvalid),
+    .auto_config_in_ar_bits_id     (fsa_cfg_arid),
+    .auto_config_in_ar_bits_addr   (fsa_cfg_araddr),
+    .auto_config_in_ar_bits_size   (fsa_cfg_arsize),
+    .auto_config_in_r_ready        (fsa_cfg_rready),
+    .auto_config_in_r_valid        (fsa_cfg_rvalid),
+    .auto_config_in_r_bits_data    (fsa_cfg_rdata),
 
     // Execution Done Interrupt -> PLIC Source 1
     .io_irq                        (fsa_irq_raw),
