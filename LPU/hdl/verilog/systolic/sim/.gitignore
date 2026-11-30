@@ -1,0 +1,8 @@
+sim_build/
+matmul_result.json
+results.xml
+ws_rtl_matmul.png
+__pycache__/
+*.pyc
+dump.vcd
+dump.fst

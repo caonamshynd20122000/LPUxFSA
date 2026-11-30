@@ -1,0 +1,14 @@
+target
+.metals
+.scala-build
+.vscode
+build
+*.vcd
+*.fst
+*.log
+
+cocotb/sim_build/
+cocotb/results.xml
+**/__pycache__/
+*.pyc
+.venv/

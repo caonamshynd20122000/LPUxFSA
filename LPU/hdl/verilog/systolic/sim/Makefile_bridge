@@ -1,0 +1,29 @@
+# Cocotb/Verilator Makefile for TlulToAxi4Bridge burst-aggregation tests
+# Usage:
+#   cd hdl/verilog/systolic/sim
+#   make -f Makefile_bridge                         # run all 6 tests
+#   make -f Makefile_bridge SIM=icarus              # Icarus Verilog
+#   make -f Makefile_bridge WAVES=1                 # VCD waveform dump
+#   make -f Makefile_bridge TESTCASE=test_burst_16  # single test
+
+SIM            ?= verilator
+TOPLEVEL_LANG  ?= verilog
+TOPLEVEL       ?= TlulToAxi4Bridge
+MODULE         ?= tb_bridge_burst
+
+VERILOG_SOURCES := $(abspath ../rtl/tlul_to_axi4_bridge.sv)
+
+ifeq ($(SIM),verilator)
+  COMPILE_ARGS += --sv +incdir+$(abspath ../rtl) -Wno-UNOPTFLAT -Wno-WIDTH
+  ifeq ($(WAVES),1)
+    COMPILE_ARGS += --trace
+  endif
+endif
+
+COCOTB_PREFIX   := /data/sonlm6/.local/local
+COCOTB_BIN      := $(COCOTB_PREFIX)/bin/cocotb-config
+COCOTB_PYPATH   := $(COCOTB_PREFIX)/lib/python3.11/dist-packages
+
+export PYTHONPATH := $(COCOTB_PYPATH):$(abspath ../..)
+
+include $(shell PYTHONPATH=$(COCOTB_PYPATH) $(COCOTB_BIN) --makefiles)/Makefile.sim

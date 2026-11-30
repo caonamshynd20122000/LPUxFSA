@@ -1,0 +1,38 @@
+# Makefile for end-to-end system test (cocotb)
+# Bundles TlulToAxi4Bridge + AXISystolicWrapper.
+
+SIM ?= verilator
+TOPLEVEL_LANG ?= verilog
+
+VERILOG_SOURCES += $(PWD)/../rtl/systolic_pkg.sv
+VERILOG_SOURCES += $(PWD)/../rtl/pe.sv
+VERILOG_SOURCES += $(PWD)/../rtl/systolic_array_32x32.sv
+VERILOG_SOURCES += $(PWD)/../rtl/systolic_controller.sv
+VERILOG_SOURCES += $(PWD)/../rtl/weight_sram_fetcher.sv
+VERILOG_SOURCES += $(PWD)/../rtl/ifmap_sram_feeder.sv
+VERILOG_SOURCES += $(PWD)/../rtl/output_sram_drainer.sv
+VERILOG_SOURCES += $(PWD)/../rtl/axi_systolic_wrapper.sv
+VERILOG_SOURCES += $(PWD)/../rtl/tlul_to_axi4_bridge.sv
+VERILOG_SOURCES += $(PWD)/systolic_system_top.sv
+
+# Top-level module
+TOPLEVEL = systolic_system_top
+
+# Python test module
+MODULE = tb_systolic_system_e2e
+
+# Verilator specific flags
+ifeq ($(SIM),verilator)
+EXTRA_ARGS += --trace --trace-structs
+EXTRA_ARGS += -Wno-UNOPTFLAT -Wno-WIDTH
+EXTRA_ARGS += --timescale 1ns/1ps
+EXTRA_ARGS += --vpi --public-flat-rw
+EXTRA_ARGS += +incdir+$(PWD)/../rtl
+endif
+
+COCOTB_PREFIX   := /data/sonlm6/.local/local
+COCOTB_BIN      := $(COCOTB_PREFIX)/bin/cocotb-config
+COCOTB_PYPATH   := $(COCOTB_PREFIX)/lib/python3.11/dist-packages
+export PYTHONPATH := $(COCOTB_PYPATH):$(abspath ../..)
+
+include $(shell PYTHONPATH=$(COCOTB_PYPATH) $(COCOTB_BIN) --makefiles)/Makefile.sim

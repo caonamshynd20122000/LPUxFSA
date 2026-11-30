@@ -1,0 +1,23 @@
+CAPI=2:
+name: "com.google.lpu:systolic:0.1"
+description: "Weight-stationary systolic array for LPU."
+
+filesets:
+  rtl:
+    files:
+      - rtl/systolic_pkg.sv
+      - rtl/pe.sv
+      - rtl/systolic_array_32x32.sv
+      - rtl/systolic_controller.sv
+      - rtl/weight_sram_fetcher.sv
+      - rtl/ifmap_sram_feeder.sv
+      - rtl/output_sram_drainer.sv
+      - rtl/weight_stream_engine.sv
+      - rtl/axi_systolic_wrapper.sv
+      - rtl/tlul_to_axi4_bridge.sv
+    file_type: systemVerilogSource
+
+targets:
+  default:
+    filesets:
+      - rtl

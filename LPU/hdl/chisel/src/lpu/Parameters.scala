@@ -1,0 +1,221 @@
+// Copyright 2023 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package lpu
+
+import chisel3._
+import chisel3.util._
+import scala.collection.mutable.StringBuilder
+
+object MemoryRegionType extends ChiselEnum {
+  val IMEM = Value
+  val DMEM = Value
+  val Peripheral = Value
+  val External = Value
+}
+
+class MemoryRegion(
+  val memStart: Int,
+  val memSize: Int,
+  val memType: MemoryRegionType.Type,
+) {
+
+def contains(addr: UInt): Bool = {
+  val addrWidth = addr.getWidth.W
+  (addr >= memStart.U(addrWidth)) && (addr < memStart.U(addrWidth) + memSize.U(addrWidth))
+}
+
+}
+
+object MemoryRegions {
+  val default = Seq(
+    new MemoryRegion(0x0000000, 0x00002000, MemoryRegionType.IMEM), // ITCM
+    new MemoryRegion(0x0010000, 0x00008000, MemoryRegionType.DMEM), // DTCM
+    new MemoryRegion(0x0030000, 0x00001000, MemoryRegionType.Peripheral), // CSR
+  )
+  def highmem(itcmSizeKBytes: Int, dtcmSizeKBytes: Int) = Seq(
+    // The DTCM and CSR base addresses are deliberately offset in `highmem`
+    // to allow for varying size up to 1MB without affecting existing memory base addresses
+    new MemoryRegion(0x00000000, itcmSizeKBytes * 1024, MemoryRegionType.IMEM), // ITCM
+    new MemoryRegion(0x00100000, dtcmSizeKBytes * 1024, MemoryRegionType.DMEM), // DTCM
+    new MemoryRegion(0x00200000, 0x00001000, MemoryRegionType.Peripheral), // CSR
+  )
+}
+
+object Parameters {
+  val itcmSizeKBytesDefault = 8     // default itcm size for current IP design
+  val dtcmSizeKBytesDefault = 32    // default dtcm size for current IP design
+  val itcmSizeKBytesHighmem = 1024
+  // Cosim "Highmem" core: 1024/1024 — used by core-level naming in Core.scala
+  // and by core_mini_highmem_axi_cc_library. Restoring the original value
+  // from commit 67f808b; b4f5c9d had reduced this to 256 which broke
+  // core-level Highmem naming detection (core2 was emitting CoreMiniAxi
+  // instead of CoreMiniHighmemAxi).
+  val dtcmSizeKBytesHighmem = 1024
+  // FPGA "Highmem" subsystem: 1024/256 — used by subsystem-level naming in
+  // LPUChiselSubsystem.scala and the FPGA's actual BRAM-fit budget
+  // (lpu_chisel_subsystem_highmem_cc_library passes --dtcmSizeKBytes=256).
+  val dtcmSizeKBytesHighmemFpga = 256
+  def apply(): Parameters = {
+    return new Parameters()
+  }
+  def apply(m: Seq[MemoryRegion]): Parameters = {
+    return new Parameters(m)
+  }
+}
+
+class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0, val xlen: Int = 32) {
+  // Machine.
+  val programCounterBits = xlen
+  val instructionBits = 32
+  val instructionLanes = 1
+
+  // Vector Length (register-file and compute).
+  // 128 = faster builds, but not production.
+  val vectorBits = sys.env.get("LPU_SIMD").getOrElse("256").toInt
+  assert(vectorBits == 512 || vectorBits == 256 || vectorBits == 128)
+
+  // Enable Vector
+  var enableVector = true
+
+  // Enable extra logic for verification purposes.
+  var enableVerification = false
+
+  // Enable RVV. This conforms to the RVV1.0 specification.
+  // Enabled for the v94 bitstream: the RVV vector core fits + routes on the
+  // ZCU102 SoC (WNS=-0.034/WHS=+0.010, comparable to v93). Drives the zve32x
+  // elementwise firmware path (sw/systolic/gpt2_int_ops.h, -DGPT2_USE_RVV).
+  // NOTE: this enlarges the generated SV / Verilated cosim model (slower cosim).
+  var enableRvv = true
+  var rvvVlen = 128
+  def rvvVlenb: Int = { rvvVlen / 8 }
+
+  def useRetirementBuffer: Boolean = { enableVerification }
+
+  // Scalar Floating point
+  // Enabled because RVV (above) requires the float path.
+  var enableFloat = true
+  var enableZfbfmin = false
+  var enableVectorBf16 = false
+  // Use the Div/Sqrt module from PULP instead of E906.
+  // It is smaller, but has small rounding errors.
+  val floatPulpDivsqrt = 0
+
+  val scalarRegCount = 32
+  val scalarRegCountWidth = log2Ceil(scalarRegCount)
+  val floatRegCount = 32
+  val floatRegfileBaseAddr = 32
+  val floatRegCountWidth = log2Ceil(floatRegCount)
+  val rvvRegfileBaseAddr = 64
+  val rvvRegCount = 32
+  val rvvRegCountWidth = log2Ceil(rvvRegCount)
+  val retirementBufferSize = 8
+  def retirementBufferIdxWidth: Int = {
+    val activeFloatRegCount = (if (enableFloat) { floatRegCount } else { 0 })
+    // +2 is for the "no write" and "store" dummy registers.
+    log2Ceil(scalarRegCount + activeFloatRegCount + rvvRegCount + 2)
+  }
+
+  // L0ICache Fetch unit.
+  var enableFetchL0 = true
+  val fetchCacheBytes = 1024
+
+  // Scalar Core Fetch bus.
+  val fetchAddrBits = programCounterBits   // do not change
+  var fetchDataBits = 256  // do not change
+  def fetchInstrSlots: Int = {
+    assert(fetchDataBits % 32 == 0)
+    assert(instructionBits % 32 == 0)
+    assert(fetchDataBits % instructionBits == 0)
+    fetchDataBits / instructionBits
+  }
+
+  // Scalar Core Load Store Unit bus.
+  val lsuAddrBits = programCounterBits  // do not change
+  var lsuDataBits = 256
+  def lsuDataBytes: Int = { lsuDataBits / 8 }
+  val lsuDelayPipelineLen = 1
+  def dbusSize: Int = { log2Ceil(lsuDataBits / 8) + 1 }
+
+  // TCM Size Configuration
+  var itcmSizeKBytes = Parameters.itcmSizeKBytesDefault
+  var dtcmSizeKBytes = Parameters.dtcmSizeKBytesDefault
+
+  // [Internal] L1ICache interface.
+  val l1islots = 256
+  val l1iassoc = 4
+  val axi0IdBits = 4  // (1x banks, 4 bits unused)
+  val axi0AddrBits = 32
+  def axi0DataBits: Int = { fetchDataBits }
+
+  // [Internal] L1DCache interface.
+  val l1dslots = 256  // (x2 banks)
+  val l1dassoc = 4
+  val axi1IdBits = 4  // (x2 banks, 3 bits unused)
+  val axi1AddrBits = 32
+  def axi1DataBits: Int = { lsuDataBits }
+
+  // [Internal] TCM[Vector,Scalar] interface.
+  var axi2IdBits = 6
+  val axi2AddrBits = 32
+  def axi2DataBits: Int = { lsuDataBits } // vectorBits
+  def axi2DataBytes: Int = { axi2DataBits / 8 }
+
+  // If set, itcmMemoryFile should contain a path to a Verilog mem file.
+  // NB: Only used by CoreAxi
+  val itcmMemoryFile = ""
+
+  val csrInCount = 13
+  val csrOutCount = 9
+}
+
+import scala.reflect.runtime.{universe => ru}
+object EmitParametersHeader {
+  def apply(p: Parameters): String = {
+    val mirror = ru.runtimeMirror(ru.getClass.getClassLoader)
+    val instanceMirror = mirror.reflect(p)
+    val symbol = instanceMirror.symbol
+    val typeSym = symbol.toType
+    val fields = typeSym.decls.collect {
+      case t: (ru.TermSymbol @unchecked) if t.isVal || t.isVar => t
+    }
+
+    var builder = new StringBuilder()
+    builder = builder.append("#ifndef LPU_PARAMETERS_H_\n")
+    builder = builder.append("#define LPU_PARAMETERS_H_\n")
+    builder = builder.append("\n")
+    builder = builder.append("#include <stdbool.h>\n")
+    builder = builder.append("\n")
+    fields.foreach { x =>
+      val fieldMirror = instanceMirror.reflectField(x.asTerm)
+      val fieldType = x.asTerm.typeSignature
+      val value = fieldMirror.get
+      val ctype = fieldType match {
+        case t if t =:= ru.typeOf[Int] => Some("int")
+        case t if t =:= ru.typeOf[Boolean] => Some("bool")
+        case _ => None
+      }
+      if (ctype != None) {
+        builder = builder.append(s"#define KP_${x.name} ${value}\n")
+      }
+    }
+    // TODO(atv): See if we can improve the reflection above to execute
+    // the methods for our dynamic parameters.
+    builder = builder.append(s"#define KP_dbusSize ${p.dbusSize}\n")
+    builder = builder.append(s"#define KP_useRetirementBuffer ${p.useRetirementBuffer}\n")
+    builder = builder.append(s"#define KP_retirementBufferIdxWidth ${p.retirementBufferIdxWidth}\n")
+    builder = builder.append("#endif\n")
+    builder.result()
+  }
+}

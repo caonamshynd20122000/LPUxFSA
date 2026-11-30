@@ -1,0 +1,10 @@
+-i
+${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_fpga_chip_zcu102_0.1/synth-vivado/src/lowrisc_prim_assert_0.1/rtl
+-i
+${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_fpga_chip_zcu102_0.1/synth-vivado/src/lowrisc_prim_fifo_0/rtl
+-i
+${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_fpga_chip_zcu102_0.1/synth-vivado/src/lowrisc_prim_secded_0.1/rtl
+-i
+${BAZEL_BIN}/fpga/build.build_chip_zcu102_bitstream_highmem_rom/com.google.lpu_fpga_chip_zcu102_0.1/synth-vivado/src/lowrisc_prim_util_memload_0/rtl
+-i
+${REPO}/hdl/verilog/fsa

@@ -1,0 +1,17 @@
+CAPI=2:
+name: "lpuv2:ip:lpu_tlul:0.1"
+description: "LPU TL-UL components"
+
+filesets:
+  rtl:
+    depend:
+      - "lowrisc:tlul:headers"
+    files:
+      - lpu_tlul_pkg_128.sv
+      - lpu_tlul_pkg_32.sv
+    file_type: systemVerilogSource
+
+targets:
+  default:
+    filesets:
+      - rtl

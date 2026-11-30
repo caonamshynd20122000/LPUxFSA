@@ -1,0 +1,458 @@
+package lpu.soc
+
+import chisel3._
+import bus._
+import lpu.Parameters
+import lpu.MemorySize
+import lpu.CoreTlul
+
+
+
+/**
+ * This is the IO bundle for the unified Chisel subsystem.
+ */
+class LPUChiselSubsystemIO(val hostParams: Seq[bus.TLULParameters], val deviceParams: Seq[bus.TLULParameters], val enableTestHarness: Boolean, val itcmSize: MemorySize, val dtcmSize: MemorySize) extends Bundle {
+  val cfg = SoCChiselConfig(itcmSize, dtcmSize).crossbar
+
+  // --- Clocks and Resets ---
+  val clk_i = Input(Clock())
+  val rst_ni = Input(AsyncReset())
+
+  // --- Dynamic Asynchronous Clock/Reset Ports ---
+  val asyncHostDomains = cfg.hosts(enableTestHarness).map(_.clockDomain).distinct.filter(_ != "main")
+  val async_ports_hosts = new DataRecord(asyncHostDomains.map(d => d -> new ClockResetBundle))
+
+  val asyncDeviceDomains = cfg.devices.map(_.clockDomain).distinct.filter(_ != "main")
+  val async_ports_devices = new DataRecord(asyncDeviceDomains.map(d => d -> new ClockResetBundle))
+
+  // --- Identify Internal vs. External Connections ---
+  val internalHosts = SoCChiselConfig(itcmSize, dtcmSize).modules.flatMap(_.hostConnections.values).toSet
+  val internalDevices = SoCChiselConfig(itcmSize, dtcmSize).modules.flatMap(_.deviceConnections.values).toSet
+
+  // These devices are handled specially within the subsystem (e.g., converted to AXI)
+  // and should not have external TileLink ports created for them.
+  //
+  // ddr4 removed from this set (was previously included). The internal
+  // TlulWidthBridge + TLUL2Axi conversion for ddr4 had a response-routing bug
+  // that hung DMA bursts and sustained CPU reads from PS DDR4 via the HPC0
+  // path (see project_v73_dma_ddr4_bug_localized.md). The fix mirrors the v70
+  // systolic fix: expose ddr4 as an external 128-bit TLUL port via
+  // external_devices Bundle, and convert TLUL→AXI4 outside chisel using the
+  // hand-verified SV bridge tlul128_to_axi4_256bit_bridge.sv in
+  // fpga/rtl/lpu_soc.sv.
+  val speciallyHandledDevices = Set("ddr_ctrl", "ddr_mem")
+  val speciallyHandledHosts = Set("autoboot", "debug_host", "fsa_sram")
+
+  val externalHostPorts = cfg.hosts(enableTestHarness).filterNot(h => internalHosts.contains(h.name) || speciallyHandledHosts.contains(h.name))
+  val externalDevicePorts = cfg.devices.filterNot(d =>
+    internalDevices.contains(d.name) || speciallyHandledDevices.contains(d.name)
+  )
+
+  // --- Create External TileLink Ports ---
+  val external_hosts = Flipped(new TLBundleMap(externalHostPorts.map { h =>
+    h.name -> hostParams(cfg.hosts(enableTestHarness).indexWhere(_.name == h.name))
+  }))
+
+  val external_devices = new TLBundleMap(externalDevicePorts.map { d =>
+    d.name -> deviceParams(cfg.devices.indexWhere(_.name == d.name))
+  })
+
+  // --- Manually define peripheral ports for now ---
+  val allExternalPortsConfig = SoCChiselConfig(itcmSize, dtcmSize).modules.flatMap(_.externalPorts)
+  val external_ports = new DataRecord(allExternalPortsConfig.map { p =>
+    val port = p.portType match {
+      case lpu.soc.Clk  => Clock()
+      case lpu.soc.Bool => Bool()
+      case lpu.soc.Logic(width) => UInt(width.W)
+      case lpu.soc.Custom(gen)  => gen()
+    }
+    p.name -> (if (p.direction == lpu.soc.In) Input(port) else Output(port))
+  })
+
+  val p = new Parameters
+  val ddrCtrlWidth = cfg.devices.find(_.name == "ddr_ctrl").get.width
+  val ddrMemWidth = cfg.devices.find(_.name == "ddr_mem").get.width
+  val ddr_ctrl_axi = new AxiMasterIO(32, ddrCtrlWidth, p.axi2IdBits)
+  // We specify the 256-bit AXI width and 1-bit ID for DDR here.
+  // The output from the Xbar is 128-bits / 6-bits, and we instantiate
+  // width and TL->AXI bridges elsewhere to adapt the interfaces.
+  val ddr_mem_axi = new AxiMasterIO(32, 256, 1)
+  // ddr4_axi removed — ddr4 is now an external TLUL port via external_devices.
+  // The SV bridge tlul128_to_axi4_256bit_bridge.sv in fpga/rtl/lpu_soc.sv
+  // produces the 256-bit AXI4 master previously generated here.
+
+  // Manual host ports
+  val autoboot = Flipped(new OpenTitanTileLink.Host2Device(hostParams(cfg.hosts(enableTestHarness).indexWhere(_.name == "autoboot"))))
+  val debug_host_axi = Flipped(new AxiMasterIO(32, 32, 4))
+  val fsa_sram_axi = Flipped(new AxiMasterIO(32, 128, 4))
+}
+
+
+import chisel3.experimental.BaseModule
+import chisel3.reflect.DataMirror
+import scala.collection.mutable
+
+/**
+ * A generator for the entire Chisel-based subsystem of the LPU SoC.
+ */
+class LPUChiselSubsystem(val hostParams: Seq[bus.TLULParameters], val deviceParams: Seq[bus.TLULParameters], val enableTestHarness: Boolean, val itcmSize: MemorySize, val dtcmSize: MemorySize) extends RawModule {
+  val testHarnessSuffix = if (enableTestHarness) "TestHarness" else ""
+  override val desiredName = {
+    if (itcmSize.kBytes == Parameters.itcmSizeKBytesDefault && dtcmSize.kBytes == Parameters.dtcmSizeKBytesDefault) {
+      "LPUChiselSubsystem" + testHarnessSuffix
+    } else if (itcmSize.kBytes == Parameters.itcmSizeKBytesHighmem && dtcmSize.kBytes == Parameters.dtcmSizeKBytesHighmemFpga) {
+      "LPUChiselSubsystemHighmem" + testHarnessSuffix
+    } else {
+      s"LPUChiselSubsystem_ITCM${itcmSize.kBytes}KB_DTCM${dtcmSize.kBytes}KB" + testHarnessSuffix
+    }
+  }
+  val io = IO(new LPUChiselSubsystemIO(hostParams, deviceParams, enableTestHarness, itcmSize, dtcmSize))
+  val cfg = SoCChiselConfig(itcmSize, dtcmSize).crossbar
+
+  /**
+   * A helper function to recursively traverse a Chisel Bundle and populate a
+   * map with the full hierarchical path to every port and sub-port.
+   */
+  def populatePorts(prefix: String, data: Data, map: mutable.Map[String, Data]): Unit = {
+    map(prefix) = data
+    data match {
+      case b: Record =>
+        b.elements.foreach { case (name, child) =>
+          populatePorts(s"$prefix.$name", child, map)
+        }
+      case v: Vec[_] =>
+        v.zipWithIndex.foreach { case (child, i) =>
+          populatePorts(s"$prefix($i)", child, map)
+        }
+      case _ => // Leaf element
+    }
+  }
+
+  withClockAndReset(io.clk_i, (!io.rst_ni.asBool).asAsyncReset) {
+    // --- Instantiate Core Chisel Components ---
+    val xbar = Module(new LPUXbar(hostParams, deviceParams, enableTestHarness, itcmSize, dtcmSize))
+
+    // --- Dynamic Module Instantiation ---
+    def instantiateModule(config: ChiselModuleConfig): BaseModule = {
+      config.params match {
+        case p: CoreTlulParameters =>
+          val core_p = new Parameters
+          core_p.m = p.memoryRegions
+          core_p.lsuDataBits = p.lsuDataBits
+          core_p.enableRvv = p.enableRvv
+          core_p.enableFetchL0 = p.enableFetchL0
+          core_p.fetchDataBits = p.fetchDataBits
+          core_p.enableVector = p.enableVector
+          core_p.enableFloat = p.enableFloat
+          core_p.itcmSizeKBytes = itcmSize.kBytes
+          core_p.dtcmSizeKBytes = dtcmSize.kBytes
+          Module(new CoreTlul(core_p, config.name))
+
+        case p: Spi2TlulParameters =>
+          val spi2tlul_p = new Parameters
+          spi2tlul_p.lsuDataBits = p.lsuDataBits
+          spi2tlul_p.axi2IdBits = 8
+          Module(new Spi2TLUL(spi2tlul_p))
+
+        case p: SpiMasterParameters =>
+          val spi_p = new Parameters
+          spi_p.lsuDataBits = p.lsuDataBits
+          spi_p.axi2IdBits = 10
+          Module(new SpiMaster(spi_p))
+
+        case p: GPIOModuleParameters =>
+          val gpio_p = new Parameters
+          gpio_p.lsuDataBits = 32
+          gpio_p.axi2IdBits = 10
+          val gp = bus.GPIOParameters(width = p.width)
+          Module(new bus.GPIO(gpio_p, gp))
+
+        case p: DmaParameters =>
+          val host_p = new Parameters
+          host_p.lsuDataBits = p.hostDataBits
+          val device_p = new Parameters
+          device_p.lsuDataBits = p.deviceDataBits
+          device_p.axi2IdBits = 10
+          Module(new bus.DmaEngine(host_p, device_p))
+
+        case ClintParameters =>
+          val clint_p = new Parameters
+          clint_p.lsuDataBits = 32
+          clint_p.axi2IdBits = 10
+          Module(new bus.Clint(clint_p))
+
+        case p: PlicParameters =>
+          val plic_p = new Parameters
+          plic_p.lsuDataBits = 32
+          plic_p.axi2IdBits = 10
+          Module(new bus.Plic(plic_p, p.numInterrupts, p.priorityWidth))
+
+        case p: TlulSramParameters =>
+          val sram_p = new Parameters
+          sram_p.lsuDataBits = 128
+          sram_p.axi2IdBits = 8
+          Module(new TlulSram(sram_p, p.sramSizeBytes, p.globalBaseAddr))
+
+        case p: IspParameters => null // Handled externally
+      }
+    }
+
+    val instantiatedModules = SoCChiselConfig(itcmSize, dtcmSize).modules.flatMap {
+      config =>
+      val m = instantiateModule(config)
+      if (m != null) {
+        m.suggestName(config.name)
+        Some(config.name -> m)
+      } else {
+        None
+      }
+    }.toMap
+
+    // --- Dynamic Wiring ---
+
+    // Create a map of all ports on all instantiated modules for easy lookup.
+    val modulePorts = mutable.Map[String, Data]()
+    instantiatedModules.foreach { case (moduleName, module) =>
+      DataMirror.modulePorts(module).foreach { case (portName, port) =>
+        populatePorts(s"$moduleName.$portName", port, modulePorts)
+      }
+    }
+
+    // --- Clock & Reset Connections ---
+    instantiatedModules.foreach { case (name, module) =>
+      modulePorts.get(s"$name.io.clk").foreach(_ := io.clk_i)
+      modulePorts.get(s"$name.io.clk_i").foreach(_ := io.clk_i)
+      modulePorts.get(s"$name.io.clock").foreach(_ := io.clk_i)
+      modulePorts.get(s"$name.io.rst_ni").foreach(_ := io.rst_ni)
+      modulePorts.get(s"$name.io.reset").foreach(_ := (!io.rst_ni.asBool).asAsyncReset)
+    }
+
+    // Connect all modules based on the configuration.
+    SoCChiselConfig(itcmSize, dtcmSize).modules.filter(c => instantiatedModules.contains(c.name)).foreach {
+      config =>
+      config.hostConnections.foreach { case (modulePort, xbarPort) =>
+        modulePorts(s"${config.name}.$modulePort") <> xbar.io.hosts(xbarPort)
+      }
+      config.deviceConnections.foreach { case (modulePort, xbarPort) =>
+        xbar.io.devices(xbarPort) <> modulePorts(s"${config.name}.$modulePort")
+      }
+      config.externalPorts.foreach {
+        extPort =>
+        val moduleIo = modulePorts(s"${config.name}.${extPort.modulePort}")
+        val topIo = io.external_ports(extPort.name)
+        if (extPort.direction == In) {
+          if (topIo.getClass == moduleIo.getClass) moduleIo := topIo
+          else moduleIo := topIo.asTypeOf(chiselTypeOf(moduleIo))
+        } else {
+          if (topIo.getClass == moduleIo.getClass) topIo := moduleIo
+          else topIo := moduleIo.asTypeOf(chiselTypeOf(topIo))
+        }
+      }
+    }
+
+    // Connect external-facing TileLink ports
+    io.externalHostPorts.map(_.name).foreach { name =>
+      xbar.io.hosts(name) <> io.external_hosts(name)
+    }
+    io.externalDevicePorts.map(_.name).foreach { name =>
+      io.external_devices(name) <> xbar.io.devices(name)
+    }
+
+    // Connect manually exposed host ports
+    xbar.io.hosts("autoboot") <> io.autoboot
+
+    // Connect async clocks
+    io.asyncHostDomains.foreach { domainName =>
+      val xbarPort = xbar.io.async_ports_hosts(domainName).asInstanceOf[ClockResetBundle]
+      val ioPort = io.async_ports_hosts(domainName).asInstanceOf[ClockResetBundle]
+      xbarPort.clock := ioPort.clock
+      xbarPort.reset := ioPort.reset
+    }
+
+    io.asyncDeviceDomains.foreach { domainName =>
+      val xbarPort = xbar.io.async_ports_devices(domainName).asInstanceOf[ClockResetBundle]
+      val ioPort = io.async_ports_devices(domainName).asInstanceOf[ClockResetBundle]
+      xbarPort.clock := ioPort.clock
+      xbarPort.reset := ioPort.reset
+    }
+
+    // --- Wire CLINT mtip/msip to core timer_irq/software_irq ---
+    // Override the external port connections: connect clint's mtip directly to core's timer_irq
+    val clintMtip = modulePorts("clint.io.mtip")
+    val coreTimerIrq = modulePorts("rvv_core.io.timer_irq")
+    coreTimerIrq := clintMtip
+
+    val clintMsip = modulePorts("clint.io.msip")
+    val coreSoftwareIrq = modulePorts("rvv_core.io.software_irq")
+    coreSoftwareIrq := clintMsip
+
+    // --- Wire PLIC irq to core irq ---
+    val plicIrq = modulePorts("plic.io.irq")
+    val coreIrq = modulePorts("rvv_core.io.irq")
+    coreIrq := plicIrq
+
+    // --- DDR AXI Interface ---
+    val ddrAsyncPorts = io.async_ports_devices("ddr").asInstanceOf[ClockResetBundle]
+    val ddr_clk = ddrAsyncPorts.clock
+    val ddr_rst = ddrAsyncPorts.reset
+
+    val ddr_ctrl_tlul_p = deviceParams(cfg.devices.indexWhere(_.name == "ddr_ctrl"))
+    val ddr_ctrl_tl_p = new Parameters
+    ddr_ctrl_tl_p.lsuDataBits = ddr_ctrl_tlul_p.w * 8
+    val ddr_ctrl_axi_p = new Parameters
+    ddr_ctrl_axi_p.lsuDataBits = ddr_ctrl_tlul_p.w * 8
+    val ddr_ctrl_axi_conv = Module(new TLUL2Axi(ddr_ctrl_tl_p, ddr_ctrl_axi_p, () => new OpenTitanTileLink_A_User, () => new OpenTitanTileLink_D_User))
+    ddr_ctrl_axi_conv.clock := ddr_clk
+    ddr_ctrl_axi_conv.reset := ddr_rst
+    ddr_ctrl_axi_conv.io.tl_a <> xbar.io.devices("ddr_ctrl").a
+    ddr_ctrl_axi_conv.io.tl_d <> xbar.io.devices("ddr_ctrl").d
+    io.ddr_ctrl_axi <> ddr_ctrl_axi_conv.io.axi
+
+    // --- DDR Memory AXI Interface (128-bit TL -> 256-bit TL -> 256-bit AXI) ---
+    // Define parameters for the 256-bit bus that exists AFTER the width bridge.
+    val ddr_mem_256_lpu_p = {
+      val p = new Parameters
+      p.lsuDataBits = 256
+      p.axi2IdBits = 10
+      p
+    }
+    val ddr_mem_256_tlul_p = new bus.TLULParameters(ddr_mem_256_lpu_p)
+
+    // Define parameters for the final 256-bit AXI port.
+    val ddr_mem_axi_p = {
+      val p = new Parameters
+      p.lsuDataBits = 256
+      p.axi2IdBits = 1
+      p
+    }
+
+    // Instantiate the bridge: 128-bit (from xbar) to 256-bit.
+    val ddr_mem_bridge = Module(new TlulWidthBridge(xbar.commonParams, ddr_mem_256_tlul_p))
+
+    // Instantiate the AXI converter: 256-bit TL to 256-bit AXI.
+    val ddr_mem_axi_conv = Module(new TLUL2Axi(ddr_mem_256_lpu_p, ddr_mem_axi_p, () => new OpenTitanTileLink_A_User, () => new OpenTitanTileLink_D_User))
+
+    ddr_mem_bridge.clock := ddr_clk
+    ddr_mem_bridge.reset := ddr_rst
+    ddr_mem_axi_conv.clock := ddr_clk
+    ddr_mem_axi_conv.reset := ddr_rst
+
+    // Wire the components together: Xbar (128) -> Bridge -> AXI Conv (256) -> IO (256)
+    ddr_mem_bridge.io.tl_h <> xbar.io.devices("ddr_mem")
+    ddr_mem_axi_conv.io.tl_a <> ddr_mem_bridge.io.tl_d.a
+    ddr_mem_bridge.io.tl_d.d <> ddr_mem_axi_conv.io.tl_d
+    io.ddr_mem_axi <> ddr_mem_axi_conv.io.axi
+
+    // --- DDR4 Memory: external TLUL port (no internal AXI conversion) ---
+    //
+    // Prior implementation used TlulWidthBridge + TLUL2Axi here (same pattern
+    // as ddr_mem above). That path's response routing had a bug causing DMA
+    // bursts and sustained CPU reads from PS DDR4 to hang. The fix follows
+    // the v70 systolic precedent: expose ddr4 as a 128-bit external TLUL
+    // port via the external_devices Bundle (auto-wired at line 239), and
+    // perform TLUL→AXI4 conversion in fpga/rtl/lpu_soc.sv using the
+    // hand-verified SV bridge tlul128_to_axi4_256bit_bridge.sv.
+    //
+    // No code needed here — the connection happens automatically at:
+    //   io.externalDevicePorts.map(_.name).foreach { name =>
+    //     io.external_devices(name) <> xbar.io.devices(name)
+    //   }
+    // (line 239 above), now that "ddr4" was removed from speciallyHandledDevices.
+
+    // --- Debug Host AXI Interface (32-bit AXI -> 32-bit TL) ---
+    val debug_host_axi_p = new Parameters
+    debug_host_axi_p.lsuDataBits = 32
+    debug_host_axi_p.axi2IdBits = 4
+    val debug_host_axi_conv = Module(new Axi2TLUL(debug_host_axi_p, () => new OpenTitanTileLink_A_User, () => new OpenTitanTileLink_D_User))
+    debug_host_axi_conv.io.axi <> io.debug_host_axi
+    xbar.io.hosts("debug_host").a <> debug_host_axi_conv.io.tl_a
+    debug_host_axi_conv.io.tl_d <> xbar.io.hosts("debug_host").d
+
+    // --- FSA SRAM AXI Interface (128-bit AXI -> 128-bit TL) ---
+    val fsa_sram_axi_p = new Parameters
+    fsa_sram_axi_p.lsuDataBits = 128
+    fsa_sram_axi_p.axi2IdBits = 4
+    val fsa_sram_axi_conv = Module(new Axi2TLUL(fsa_sram_axi_p, () => new OpenTitanTileLink_A_User, () => new OpenTitanTileLink_D_User))
+    fsa_sram_axi_conv.io.axi <> io.fsa_sram_axi
+    xbar.io.hosts("fsa_sram").a <> fsa_sram_axi_conv.io.tl_a
+    fsa_sram_axi_conv.io.tl_d <> xbar.io.hosts("fsa_sram").d
+  }
+}
+
+
+
+import _root_.circt.stage.ChiselStage
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Paths, StandardOpenOption}
+import lpu.Parameters
+
+object LPUChiselSubsystemEmitter extends App {
+  val enableTestHarness = args.contains("--enableTestHarness")
+
+  // --- Parse command-line arguments for TCM sizes ---
+  var itcmSizeKBytes = Parameters.itcmSizeKBytesDefault // Default ITCM size in KBytes
+  var dtcmSizeKBytes = Parameters.dtcmSizeKBytesDefault // Default DTCM size in KBytes
+  args.sliding(2, 1).foreach {
+    case Array("--itcmSizeKBytes", size) => itcmSizeKBytes = size.toInt
+    case Array("--dtcmSizeKBytes", size) => dtcmSizeKBytes = size.toInt
+    case _ =>
+  }
+
+  val itcmSize = MemorySize.fromKBytes(itcmSizeKBytes)
+  val dtcmSize = MemorySize.fromKBytes(dtcmSizeKBytes)
+
+  val chiselArgs = args.filterNot(a =>
+      a.startsWith("--enableTestHarness") ||
+      a.startsWith("--itcmSizeKBytes") || a.toIntOption.isDefined && args(args.indexOf(a) - 1) == "--itcmSizeKBytes" ||
+      a.startsWith("--dtcmSizeKBytes") || a.toIntOption.isDefined && args(args.indexOf(a) - 1) == "--dtcmSizeKBytes" ||
+      a.startsWith("--target-dir="))
+
+  val hostParams = SoCChiselConfig(itcmSize, dtcmSize).crossbar.hosts(enableTestHarness).map {
+    host =>
+    val p = new Parameters
+    p.lsuDataBits = host.width
+    new bus.TLULParameters(p)
+  }
+  val deviceParams = SoCChiselConfig(itcmSize, dtcmSize).crossbar.devices.map {
+    device =>
+    val p = new Parameters
+    p.lsuDataBits = device.width
+    p.axi2IdBits = 10
+    new bus.TLULParameters(p)
+  }
+
+  // Manually parse arguments to find the target directory.
+  var targetDir: Option[String] = None
+  args.foreach {
+    case s if s.startsWith("--target-dir=") => targetDir = Some(s.stripPrefix("--target-dir="))
+    case "--enableTestHarness" => // Already handled by filterNot
+    case _ => // Ignore other arguments
+  }
+
+  // The subsystem module must be created in the ChiselStage context.
+  lazy val subsystem = new LPUChiselSubsystem(hostParams, deviceParams, enableTestHarness, itcmSize, dtcmSize)
+
+  val firtoolOpts = Array(
+      // Disable `automatic logic =`, Suppress location comments
+      "--lowering-options=disallowLocalVariables,locationInfoStyle=none",
+      "-enable-layers=Verification",
+  )
+  val systemVerilogSource = ChiselStage.emitSystemVerilog(
+    subsystem, chiselArgs.toArray, firtoolOpts)
+
+  // CIRCT adds extra data to the end of the file. Remove it.
+  val resourcesSeparator =
+      "// ----- 8< ----- FILE \"firrtl_black_box_resource_files.f\" ----- 8< -----"
+  val strippedVerilogSource = systemVerilogSource.split(resourcesSeparator)(0)
+
+  // Write the stripped Verilog to the target directory.
+  targetDir.foreach {
+    dir =>
+      Files.write(
+        Paths.get(dir, subsystem.name + ".sv"),
+        strippedVerilogSource.getBytes(StandardCharsets.UTF_8),
+        StandardOpenOption.CREATE,
+        StandardOpenOption.TRUNCATE_EXISTING)
+  }
+}
+

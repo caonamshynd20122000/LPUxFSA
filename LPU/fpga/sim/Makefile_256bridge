@@ -1,0 +1,19 @@
+# Cocotb/Verilator Makefile for the 256-bit DDR4 read bridge R1 burst-prefetch.
+#   cd fpga/sim && make -f Makefile_256bridge
+SIM            ?= verilator
+TOPLEVEL_LANG  ?= verilog
+TOPLEVEL       ?= tlul128_to_axi4_256bit_bridge
+MODULE         ?= tb_256bridge_prefetch
+
+VERILOG_SOURCES := $(abspath ../rtl/tlul128_to_axi4_256bit_bridge.sv)
+
+ifeq ($(SIM),verilator)
+  COMPILE_ARGS += --sv +incdir+$(abspath ../rtl) -Wno-UNOPTFLAT -Wno-WIDTH
+  ifeq ($(WAVES),1)
+    COMPILE_ARGS += --trace
+  endif
+endif
+
+export PYTHONPATH := $(abspath .):$(PYTHONPATH)
+
+include $(shell cocotb-config --makefiles)/Makefile.sim

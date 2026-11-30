@@ -1,0 +1,4 @@
+prompt        : 'Hello'
+prompt tokens : [15496]
+next_token    : 11
+next decoded  : ','

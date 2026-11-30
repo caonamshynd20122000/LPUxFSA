@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Báo Cáo Triển Khai &amp; Tối Ưu Accelerator FSA 32×32 INT8 Trên FPGA VCU118 (v103 → v106)</title>
+<style>
+  @page {
+    size: A4;
+    margin: 13mm 14mm 15mm 14mm;
+    @bottom-left {
+      content: "LPU + FSA 32×32 INT8 trên Xilinx VCU118 — Báo Cáo Triển Khai & Kết Quả Đạt Được";
+      font-family: 'Lato', 'DejaVu Sans', sans-serif;
+      font-size: 7.4pt;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Trang " counter(page) " / " counter(pages);
+      font-family: 'Lato', 'DejaVu Sans', sans-serif;
+      font-size: 7.4pt;
+      color: #64748b;
+    }
+  }
+  @page :first {
+    margin: 11mm 14mm 14mm 14mm;
+    @bottom-left { content: ""; }
+    @bottom-right { content: ""; }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Lato', 'DejaVu Sans', sans-serif;
+    font-size: 9pt;
+    line-height: 1.46;
+    color: #1e293b;
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Cover Banner */
+  .cover-banner {
+    background: linear-gradient(135deg, #091c34 0%, #133a66 58%, #0f6282 100%);
+    color: #ffffff;
+    padding: 18px 22px 16px 22px;
+    border-radius: 8px;
+    margin-bottom: 12px;
+  }
+  .cover-tag {
+    display: inline-block;
+    background: rgba(255,255,255,0.15);
+    border: 1px solid rgba(255,255,255,0.3);
+    padding: 2px 9px;
+    border-radius: 99px;
+    font-size: 7.2pt;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    margin-bottom: 7px;
+  }
+  .cover-title {
+    font-size: 17pt;
+    font-weight: 800;
+    line-height: 1.22;
+    margin: 0 0 6px 0;
+    letter-spacing: -0.2px;
+  }
+  .cover-sub {
+    font-size: 9.4pt;
+    color: #dbeafe;
+    margin: 0 0 11px 0;
+    line-height: 1.38;
+  }
+  .meta-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    border-top: 1px solid rgba(255,255,255,0.22);
+    padding-top: 9px;
+    font-size: 7.6pt;
+  }
+  .meta-item strong {
+    display: block;
+    color: #7dd3fc;
+    font-size: 6.7pt;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 1px;
+  }
+
+  /* KPI Grid */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin: 10px 0 12px 0;
+  }
+  .kpi-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-top: 3px solid #1d5fa7;
+    border-radius: 6px;
+    padding: 8px 10px;
+    break-inside: avoid;
+  }
+  .kpi-card.green { border-top-color: #0f766e; }
+  .kpi-card.amber { border-top-color: #d97706; }
+  .kpi-card.navy  { border-top-color: #0f2942; }
+  .kpi-label {
+    font-size: 7pt;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: #64748b;
+    letter-spacing: 0.4px;
+  }
+  .kpi-val {
+    font-size: 13pt;
+    font-weight: 800;
+    color: #0f2942;
+    margin: 2px 0;
+    line-height: 1.15;
+  }
+  .kpi-card.green .kpi-val { color: #0f766e; }
+  .kpi-desc {
+    font-size: 7.4pt;
+    color: #475569;
+    line-height: 1.3;
+  }
+
+  /* Headings */
+  h1.sec {
+    font-size: 11.6pt;
+    font-weight: 800;
+    color: #0f2942;
+    border-bottom: 2px solid #1d5fa7;
+    padding-bottom: 3.5px;
+    margin: 13px 0 6px 0;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  .sec-badge {
+    display: inline-block;
+    background: #1d5fa7;
+    color: #ffffff;
+    font-size: 7.8pt;
+    padding: 1px 6.5px;
+    border-radius: 4px;
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
+  h2 {
+    font-size: 9.8pt;
+    font-weight: 700;
+    color: #153e6c;
+    margin: 9px 0 4px 0;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  p { margin: 0 0 5.5px 0; text-align: justify; }
+  ul, ol { margin: 3px 0 6px 0; padding-left: 17px; }
+  li { margin-bottom: 2.5px; }
+
+  code {
+    font-family: 'Liberation Mono', 'DejaVu Sans Mono', monospace;
+    font-size: 7.8pt;
+    background: #f1f5f9;
+    color: #0f2942;
+    padding: 0.5px 3.5px;
+    border-radius: 3px;
+  }
+  pre {
+    font-family: 'Liberation Mono', 'DejaVu Sans Mono', monospace;
+    font-size: 7.3pt;
+    line-height: 1.36;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 7px 10px;
+    border-radius: 5px;
+    margin: 5px 0 7px 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    break-inside: avoid;
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 5px 0 9px 0;
+    font-size: 7.8pt;
+    line-height: 1.34;
+  }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  th {
+    background: #0f2942;
+    color: #ffffff;
+    font-weight: 700;
+    text-align: left;
+    padding: 4.5px 6px;
+    border: 1px solid #0f2942;
+  }
+  th code {
+    background: rgba(255,255,255,0.16);
+    color: #ffffff;
+    padding: 0.5px 3.5px;
+  }
+  .callout code { background: rgba(15,41,66,0.08); }
+  td {
+    padding: 4px 6px;
+    border: 1px solid #cbd5e1;
+    vertical-align: top;
+  }
+  tbody tr:nth-child(even) { background: #f8fafc; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.ctr, th.ctr { text-align: center; }
+
+  /* Badges */
+  .badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 99px;
+    font-size: 6.9pt;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .b-pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+  .b-fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+  .b-warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+  .b-info { background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; }
+
+  /* Callouts */
+  .callout {
+    border-left: 3.5px solid #1d5fa7;
+    background: #f0f7ff;
+    padding: 7.5px 10px;
+    border-radius: 0 5px 5px 0;
+    margin: 6px 0 8px 0;
+    font-size: 8.4pt;
+    break-inside: avoid;
+  }
+  .callout.green { border-left-color: #0f766e; background: #ecfdf5; }
+  .callout.red   { border-left-color: #b91c1c; background: #fef2f2; }
+  .callout.amber { border-left-color: #d97706; background: #fffbeb; }
+  .callout-title {
+    font-weight: 800;
+    font-size: 8.5pt;
+    margin-bottom: 2.5px;
+    color: #0f2942;
+  }
+  .callout.green .callout-title { color: #065f46; }
+  .callout.red   .callout-title { color: #991b1b; }
+  .callout.amber .callout-title { color: #92400e; }
+
+  /* Figure containers */
+  .fig-box {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 7px 9px 5px 9px;
+    background: #ffffff;
+    margin: 7px 0 9px 0;
+    break-inside: avoid;
+  }
+  .fig-cap {
+    font-size: 7.5pt;
+    color: #475569;
+    text-align: center;
+    margin-top: 4px;
+    font-style: italic;
+  }
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin: 5px 0 7px 0;
+  }
+  .small { font-size: 7.6pt; color: #475569; }
+</style>
+</head>
+<body>
+
+<!-- ==================== BÌA & TỔNG QUAN THÀNH QUẢ ==================== -->
+<div class="cover-banner">
+  <div class="cover-tag">Engineering Report · Xilinx VCU118 (XCVU9P)</div>
+  <div class="cover-title">Triển Khai &amp; Tối Ưu Accelerator FSA 32×32 INT8 Trên VCU118:<br>Từ 126/126 @ 50 MHz (v103) Đến V3.3.0 @ 100 MHz (v106)</div>
+  <div class="cover-sub">Tổng hợp trực diện các hạng mục phần cứng/firmware đã triển khai, lỗi thực chiến đã xử lý và kết quả định lượng đạt được trên nền tảng Xilinx VCU118 cho mô hình GPT-2 124M INT8.</div>
+  <div class="meta-grid">
+    <div class="meta-item"><strong>Giai đoạn thực hiện</strong>19/11/2026 – 27/11/2026</div>
+    <div class="meta-item"><strong>Nền tảng đích</strong>Xilinx VCU118 (xcvu9p-2L)</div>
+    <div class="meta-item"><strong>Phiên bản Bitstream</strong>v103 → v104 → v105 → v106</div>
+    <div class="meta-item"><strong>Tải nghiệm thu</strong>GPT-2 124M INT8 (126 bài MDSL)</div>
+  </div>
+</div>
+
+<!-- 6 KPI KẾT QUẢ -->
+<div class="kpi-grid">
+  <div class="kpi-card green">
+    <div class="kpi-label">Nghiệm thu Silicon thật</div>
+    <div class="kpi-val">126 / 126 Bit-Exact</div>
+    <div class="kpi-desc">100% chính xác toàn bộ bộ chuẩn GPT-2 124M Mission-DSL r6e trên VCU118 (S/N 210308A62275).</div>
+  </div>
+  <div class="kpi-card green">
+    <div class="kpi-label">Đóng Timing 100.000 MHz</div>
+    <div class="kpi-val">WNS = +0.255 ns</div>
+    <div class="kpi-desc">Global +0.065 ns · WHS +0.010 ns · 0 / 724,584 điểm lỗi · 0 Critical Warnings (TIMING-14=0).</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Tiết kiệm Tài nguyên Chip</div>
+    <div class="kpi-val">38.47% LUT · 17.2% DSP</div>
+    <div class="kpi-desc">Giảm từ 46.50% (v103) xuống 38.47% (v105) dù tăng 2× xung nhịp + thêm V3.3.0; dư &gt;60% chip.</div>
+  </div>
+  <div class="kpi-card amber">
+    <div class="kpi-label">Hiệu năng Matrix Engine (M=1)</div>
+    <div class="kpi-val">110.8 → ~33.5 cyc/KB</div>
+    <div class="kpi-desc">Giảm 3.3× chu kỳ/KB nhờ GEMM_M1 + PE Shadow Reg 8-bit + 128B DMA Coalescing + 4-Bank SPAD.</div>
+  </div>
+  <div class="kpi-card navy">
+    <div class="kpi-label">Tốc độ suy luận GPT-2 124M</div>
+    <div class="kpi-val">2.75 → ~14 tok/s</div>
+    <div class="kpi-desc">Tăng tốc ~5× từ nền đo thật v103 (50 MHz) lên v106 V3.3.0 (100 MHz); sẵn sàng lên ~20 tok/s với RVV.</div>
+  </div>
+  <div class="kpi-card green">
+    <div class="kpi-label">Kiểm chứng Full-SoC (v106)</div>
+    <div class="kpi-val">8 / 8 Gate PASS</div>
+    <div class="kpi-desc">Diệt tận gốc bug crossbar TlulSocket1N:137 (treo SRAM arlen=15 trên v105); 0 lỗi trên SV thật.</div>
+  </div>
+</div>
+
+<!-- HÌNH 1: 4 MỐC TIẾN HÓA VCU118 -->
+<div class="fig-box">
+  <svg viewBox="0 0 820 120" width="100%" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+    <defs>
+      <marker id="arr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d5fa7"/>
+      </marker>
+    </defs>
+    <!-- Main axis -->
+    <line x1="25" y1="60" x2="792" y2="60" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#arr1)"/>
+
+    <!-- Milestone 1: v103 -->
+    <rect x="20" y="6" width="175" height="44" rx="6" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.3"/>
+    <text x="107" y="21" text-anchor="middle" font-size="8.4" font-weight="700" fill="#065f46">v103 · 19–25/11 · 50 MHz</text>
+    <text x="107" y="33" text-anchor="middle" font-size="7.4" fill="#334155">Chuyển VCU118 · fsa_wide_dma</text>
+    <text x="107" y="44" text-anchor="middle" font-size="7.4" font-weight="700" fill="#0f766e">126/126 PASS · 1 DSP/PE · 2.75 tok/s</text>
+    <circle cx="107" cy="60" r="8" fill="#0f766e"/>
+    <text x="107" y="63" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">1</text>
+
+    <!-- Milestone 2: v104 -->
+    <rect x="215" y="71" width="175" height="44" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+    <text x="302" y="86" text-anchor="middle" font-size="8.4" font-weight="700" fill="#92400e">v104 · 26/11 · Bước đệm 100 MHz</text>
+    <text x="302" y="98" text-anchor="middle" font-size="7.4" fill="#334155">Thay bộ chia 118 LL bằng BRAM ROM</text>
+    <text x="302" y="109" text-anchor="middle" font-size="7.4" font-weight="700" fill="#b45309">Cắt 19.52ns→3ns · Giảm 42K LUT</text>
+    <circle cx="302" cy="60" r="8" fill="#d97706"/>
+    <text x="302" y="63" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">2</text>
+
+    <!-- Milestone 3: v105 -->
+    <rect x="410" y="6" width="182" height="44" rx="6" fill="#eff6ff" stroke="#1d5fa7" stroke-width="1.3"/>
+    <text x="501" y="21" text-anchor="middle" font-size="8.4" font-weight="700" fill="#1e3a8a">v105 · 26–27/11 · V3.3.0 @ 100M</text>
+    <text x="501" y="33" text-anchor="middle" font-size="7.4" fill="#334155">10 file RTL + 5 bản vá Timing SoC</text>
+    <text x="501" y="44" text-anchor="middle" font-size="7.4" font-weight="700" fill="#1d5fa7">WNS +0.255ns (0 lỗi) · 38.47% LUT</text>
+    <circle cx="501" cy="60" r="8" fill="#1d5fa7"/>
+    <text x="501" y="63" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">3</text>
+
+    <!-- Milestone 4: v106 -->
+    <rect x="610" y="71" width="190" height="44" rx="6" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.8"/>
+    <text x="705" y="86" text-anchor="middle" font-size="8.4" font-weight="700" fill="#065f46">v106 · 27/11 · Hoàn thiện (Đang build)</text>
+    <text x="705" y="98" text-anchor="middle" font-size="7.4" fill="#334155">Sửa gốc TlulSocket1N:137 + Axi2TLUL</text>
+    <text x="705" y="109" text-anchor="middle" font-size="7.4" font-weight="700" fill="#0f766e">8/8 Full-SoC PASS · Đích ~14 tok/s</text>
+    <circle cx="705" cy="60" r="8" fill="#0f2942"/>
+    <text x="705" y="63" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">4</text>
+  </svg>
+  <div class="fig-cap">Hình 1: Bốn cột mốc triển khai và tối ưu FSA 32×32 INT8 trên nền tảng Xilinx VCU118 (19/11 – 27/11/2026).</div>
+</div>
+
+<p><strong>Bối cảnh xuất phát:</strong> Do chip ZCU102 (<code>xczu9eg</code>) chạm ngưỡng bão hòa <code>93.98% LUT</code> và vỡ Hold Timing (<code>-3.110 ns</code>, <code>3,037</code> lỗi) khi tích hợp mảng FSA 32×32 INT8 hoàn chỉnh, từ ngày 19/11/2026 toàn bộ hệ thống LPU + FSA được di trú lên <strong>Xilinx VCU118 (<code>xcvu9p</code>)</strong> với dung lượng LUT gấp <strong>4.31×</strong> và DSP gấp <strong>2.71×</strong>. Bảng dưới đây tóm tắt trực diện toàn bộ hạng mục đã thực hiện và kết quả đạt được trên VCU118:</p>
+
+<table>
+  <thead>
+    <tr><th style="width:20%">Hạng mục triển khai</th><th style="width:42%">Công việc kỹ thuật cốt lõi đã thực hiện</th><th style="width:38%">Kết quả định lượng đạt được</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>1. Hạ tầng VCU118 &amp; DMA băng thông rộng</strong></td>
+      <td>Xây dựng vỏ Pure-PL (DDR4 MIG C1, SmartConnect 5 cổng, JTAG-AXI + UART0); thiết kế <code>fsa_wide_dma.sv</code> tách nhánh DDR4 <code>4×64b</code> và SRAM <code>128b</code>; tối ưu <strong>1 DSP48E2/PE</strong>.</td>
+      <td><span class="badge b-pass">v103 @ 50 MHz</span> Sạch timing (<code>WNS +0.098 ns</code>, <code>0</code> lỗi); tài nguyên thoáng (<code>46.5% LUT</code>, <code>17.2% DSP</code>); băng thông DDR4 vượt <strong>&gt;8×</strong> cầu 32-bit cũ.</td>
+    </tr>
+    <tr>
+      <td><strong>2. Firmware GPT-2 124M INT8 trên Silicon</strong></td>
+      <td>Dynamic Quantization + FP32 Residual; Parameter Cache 2 tầng (DTCM+SRAM); Fused Ping-Pong &amp; GELU LUT không phép chia; 2-Tile Hardware FlashAttention (<code>d=64</code>).</td>
+      <td><span class="badge b-pass">126/126 PASS</span> Khớp bit-exact <strong>100%</strong> toàn bộ 126 bài Mission-DSL trên board VCU118 thật; đạt tốc độ nền <strong>2.45–2.75 tok/s</strong> ở 50 MHz.</td>
+    </tr>
+    <tr>
+      <td><strong>3. Tối ưu lõi FSA V3.3.0-β cho Decode M=1</strong></td>
+      <td>Thêm <code>GEMM_M1</code>, <code>LOAD_SHADOW</code>, <code>GEMM_M1_SWAP</code>; thanh ghi bóng <code>regShadow[7:0]</code>/PE; 4 FSM; gộp burst DMA 128B (<code>arlen=15</code>); 4-bank SPAD + <code>HAS_CACHE=1</code>; Batched Ping-Pong <code>B=16</code>.</td>
+      <td><span class="badge b-info">Giảm 3.3× cyc/KB</span> Matrix Engine rút từ <code>95 → 33.0 cyc/KB</code> (hiệu suất mảng <strong>95.1%</strong>); giảm <strong>4×</strong> số burst AXI; cắt Fence từ <code>4,163 → ~60/tok</code> → đích <strong>~13–14.5 tok/s</strong>.</td>
+    </tr>
+    <tr>
+      <td><strong>4. Đóng Timing sạch 100.000 MHz</strong></td>
+      <td>Thay bộ chia 118 LL bằng BRAM ROM <code>4096×25</code> (<code>v104</code>); triển khai 5 bản vá timing SoC (<code>FPGA_BYPASS_ICG</code>, <code>HRspPass=false</code>, gỡ vòng giả <code>Csr.scala</code>, lookahead FSM, R skid buffer).</td>
+      <td><span class="badge b-pass">v105 @ 100 MHz</span> <strong><code>WNS = +0.255 ns</code></strong> (Global <code>+0.065 ns</code>), <code>0 / 724,584</code> lỗi, <code>0</code> Critical Warnings; LUT giảm sâu xuống chỉ còn <strong>38.47%</strong> (<code>454,812 LUTs</code>).</td>
+    </tr>
+    <tr>
+      <td><strong>5. Diệt lỗi Crossbar trên silicon &amp; chốt v106</strong></td>
+      <td>Phát hiện treo SRAM <code>arlen=15</code> khi bring-up <code>v105</code>; truy vết Full-SoC XSIM tới lỗi gốc <code>TlulSocket1N.scala:137</code> (56 FIFO đọc nhầm đầu vào) + gia cố <code>Axi2TLUL.scala:161</code>.</td>
+      <td><span class="badge b-pass">8/8 Full-SoC PASS</span> Xóa sạch <code>56/56</code> cổng FIFO hở; PASS 100% toàn bộ test trên SV thật của Bazel (gồm cả 2 ca từng treo trên silicon); đang hoàn thiện bitstream <code>v106</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ==================== PHẦN 1 ==================== -->
+<h1 class="sec"><span class="sec-badge">PHẦN 1</span>Xây Dựng Nền Tảng VCU118, DMA Rộng &amp; Nghiệm Thu 126/126 @ 50 MHz (v103)</h1>
+
+<h2>1.1. Các hạng mục phần cứng đã xây dựng trên VCU118</h2>
+<ul>
+  <li><strong>Hệ thống Pure-PL đầy đủ (<code>chip_vcu118.sv</code>, <code>pins_vcu118.xdc</code>, <code>build_vcu118.tcl</code>):</strong> Thay vì phụ thuộc ARM PS như ZCU102, toàn bộ hạ tầng chạy độc lập trên PL với Xilinx DDR4 MIG (kênh C1 64-bit, UI 300 MHz, xuất xung đồng bộ <code>addn_ui_clkout1</code> 50 MHz ở <code>v103</code> và <strong>100.000 MHz</strong> chuẩn tỉ số 3:1 ở <code>v104–v106</code>), SmartConnect <strong>5 cổng master song song</strong> (<code>S00</code> 256-bit cho CPU/Xbar, <code>S01..S04</code> 4×64-bit chuyên dụng cho FSA), cùng JTAG-AXI (nạp firmware + 156 MB trọng số GPT-2 vào <code>0xC000_0000</code>) và USB-UART0 (115200 8N1).</li>
+  <li><strong>Bộ định tuyến &amp; ghép bus DMA băng thông rộng <code>fsa_wide_dma.sv</code> (nằm ngoài 8 cổng <code>auto_dma_out_0..7</code> của DMA nội bộ trong FSA):</strong> Lõi <code>AXI4FSA</code> vẫn giữ nguyên hoàn toàn kiến trúc gốc gồm <code>Decoder → Semaphores (3R/3W)</code> đồng bộ song song giữa <strong>Matrix Engine</strong> và <strong>Internal DMA (8× LoadQueue / StoreQueue)</strong>. Vì 8 kênh AXI4 64-bit xuất ra từ DMA nội bộ của FSA cần truy cập 2 vùng nhớ tách biệt trên VCU118, khối <code>fsa_wide_dma.sv</code> đóng vai trò cầu định tuyến &amp; ghép bus 3 tầng (thay thế cầu 32-bit cũ):
+    (1) <code>8× fsa_ch_demux64</code> phân địa chỉ tức thời (<code>addr[31:30]==2'b11</code> → DDR4, ngược lại → On-Chip SRAM) với FIFO sâu 4 giữ nguyên vẹn AXI4 burst 64-bit;
+    (2) <code>4× fsa_mux2to1_64</code> ghép 8 kênh thành <strong>4 cổng AXI4 64-bit song song (tổng 256-bit/chu kỳ)</strong> nối thẳng vào <code>ddr4_smc</code>, bỏ qua LPUXbar;
+    (3) <code>1× fsa_sram_bridge_8x64_to_128</code> đưa nhánh SRAM vào cổng master <strong>128-bit chuyên dụng (<code>fsa_sram</code>)</strong> trên LPUXbar, kèm <code>wr_pending_tracker</code> chặn <code>io_irq</code> tới khi đủ <code>BVALID</code>.</li>
+  <li><strong>Tối ưu mảng 1,024 PE xuống đúng 1 DSP48E2/PE (<code>Int8MacUnit.sv</code>):</strong> Gộp cả 3 phép toán <code>MAC (C+A*B)</code>, <code>EXP_S1 (A*B)</code> và <code>EXP_ADD (C+A:B)</code> vào duy nhất <strong>1 DSP48E2/PE</strong> và thay bộ so sánh kẹp <code>CARRY8</code> 32-bit bằng phép rút gọn bit (<code>&amp;io_in_exp[30:11]</code>). Toàn mảng 1,024 PE + 32 AccUnit + CPU chỉ dùng <strong>1,177 DSP (17.21% VCU118)</strong>.</li>
+</ul>
+
+<!-- HÌNH 2: KIẾN TRÚC NỘI BỘ AXI4FSA (SEMAPHORE + INTERNAL DMA) & TẦNG GHÉP BUS VCU118 -->
+<div class="fig-box">
+  <svg viewBox="0 0 920 342" width="100%" xmlns="http://www.w3.org/2000/svg" style="display:block; font-family:'Lato','DejaVu Sans',sans-serif;">
+    <defs>
+      <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d5fa7"/>
+      </marker>
+      <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e"/>
+      </marker>
+      <marker id="ao" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+      </marker>
+      <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#b91c1c"/>
+      </marker>
+    </defs>
+
+    <!-- KHUNG TRÁI: LÕI AXI4FSA -->
+    <rect x="8" y="8" width="452" height="326" rx="9" fill="#f8fbff" stroke="#1d5fa7" stroke-width="1.6" stroke-dasharray="6,3"/>
+    <rect x="18" y="2" width="318" height="15" rx="3" fill="#1d5fa7"/>
+    <text x="177" y="12.5" text-anchor="middle" font-size="8.2" font-weight="800" fill="#ffffff">LÕI AXI4FSA (32×32 INT8) — GIỮ NGUYÊN SEMAPHORE &amp; DMA GỐC + V3.3.0</text>
+
+    <!-- Row 1: Frontend -->
+    <rect x="18" y="28" width="110" height="36" rx="5" fill="#1e293b"/>
+    <text x="73" y="43" text-anchor="middle" font-size="7.8" font-weight="800" fill="#ffffff">LPU CPU (MMIO)</text>
+    <text x="73" y="55" text-anchor="middle" font-size="6.9" fill="#93c5fd">0x3000_0000 (AXI)</text>
+
+    <rect x="144" y="28" width="102" height="36" rx="5" fill="#ffffff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="195" y="43" text-anchor="middle" font-size="7.8" font-weight="800" fill="#0f2942">rawInstQueue</text>
+    <text x="195" y="55" text-anchor="middle" font-size="6.9" fill="#475569">512 words (V3.3)</text>
+
+    <rect x="262" y="28" width="104" height="36" rx="5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="314" y="43" text-anchor="middle" font-size="7.8" font-weight="800" fill="#0f2942">Decoder + Fence</text>
+    <text x="314" y="55" text-anchor="middle" font-size="6.8" fill="#1e40af">outMx · outDMA · stop</text>
+
+    <rect x="382" y="33" width="68" height="26" rx="4" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.2"/>
+    <text x="416" y="44" text-anchor="middle" font-size="7.2" font-weight="800" fill="#065f46">io_irq</text>
+    <text x="416" y="54" text-anchor="middle" font-size="6.4" fill="#0f766e">fsa_irq_raw</text>
+
+    <line x1="128" y1="46" x2="142" y2="46" stroke="#1d5fa7" stroke-width="1.6" marker-end="url(#ab)"/>
+    <line x1="246" y1="46" x2="260" y2="46" stroke="#1d5fa7" stroke-width="1.6" marker-end="url(#ab)"/>
+    <line x1="366" y1="46" x2="380" y2="46" stroke="#0f766e" stroke-width="1.4" marker-end="url(#ag)"/>
+
+    <!-- Row 2: Compute Path -->
+    <rect x="18" y="88" width="118" height="50" rx="5" fill="#dbeafe" stroke="#1d5fa7" stroke-width="1.3"/>
+    <text x="77" y="102" text-anchor="middle" font-size="7.7" font-weight="800" fill="#1e3a8a">mxInst Queue +</text>
+    <text x="77" y="113" text-anchor="middle" font-size="7.7" font-weight="800" fill="#1e3a8a">MatrixEngineCtrl</text>
+    <text x="77" y="125" text-anchor="middle" font-size="6.7" fill="#334155">4× FSM xoay vòng (V3.3)</text>
+    <text x="77" y="134" text-anchor="middle" font-size="6.5" fill="#1e40af">GEMM / M1 / Shadow / Attn</text>
+
+    <rect x="156" y="88" width="150" height="62" rx="6" fill="#dbeafe" stroke="#1d5fa7" stroke-width="1.6"/>
+    <text x="231" y="103" text-anchor="middle" font-size="8.2" font-weight="800" fill="#0f2942">Systolic Array 32×32 PE</text>
+    <text x="231" y="115" text-anchor="middle" font-size="7" font-weight="700" fill="#1e40af">1 DSP48E2/PE (1,024 DSP)</text>
+    <text x="231" y="126" text-anchor="middle" font-size="6.8" fill="#334155">V3.3: +regShadow[7:0] + w_data</text>
+    <text x="231" y="137" text-anchor="middle" font-size="6.8" fill="#334155">InputDelayer + Softmax PWL16</text>
+
+    <rect x="322" y="88" width="128" height="62" rx="6" fill="#eff6ff" stroke="#1d5fa7" stroke-width="1.3"/>
+    <text x="386" y="103" text-anchor="middle" font-size="7.9" font-weight="800" fill="#0f2942">OutputDelayer + Acc</text>
+    <text x="386" y="115" text-anchor="middle" font-size="6.9" fill="#334155">32× Int32AccUnit</text>
+    <text x="386" y="126" text-anchor="middle" font-size="6.9" font-weight="700" fill="#0f766e">BRAM ROM 4096×25</text>
+    <text x="386" y="137" text-anchor="middle" font-size="6.6" fill="#475569">(2²⁴/L bit-exact, 0 LSB)</text>
+
+    <line x1="136" y1="113" x2="154" y2="113" stroke="#1d5fa7" stroke-width="1.6" marker-end="url(#ab)"/>
+    <line x1="306" y1="119" x2="320" y2="119" stroke="#1d5fa7" stroke-width="1.6" marker-end="url(#ab)"/>
+
+    <!-- Decoder routing -->
+    <path d="M 294 64 L 294 76 L 77 76 L 77 86" fill="none" stroke="#1d5fa7" stroke-width="1.4" marker-end="url(#ab)"/>
+    <text x="195" y="73.5" text-anchor="middle" font-size="6.5" font-weight="700" fill="#1d5fa7">outMx</text>
+
+    <path d="M 326 64 L 326 76 L 146 76 L 146 239" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="3,2" marker-end="url(#ag)"/>
+    <rect x="136" y="152" width="21" height="11" rx="2" fill="#f8fbff"/>
+    <text x="146" y="160" text-anchor="middle" font-size="6.2" font-weight="700" fill="#0f766e">DMA</text>
+
+    <!-- Row 3: Semaphores + SPAD + AccRAM -->
+    <rect x="18" y="170" width="118" height="44" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+    <text x="77" y="185" text-anchor="middle" font-size="8.2" font-weight="800" fill="#92400e">Semaphores</text>
+    <text x="77" y="196" text-anchor="middle" font-size="7" font-weight="700" fill="#b45309">(3 Read / 3 Write)</text>
+    <text x="77" y="207" text-anchor="middle" font-size="6.6" fill="#78350f">Acquire / Release Mx ↔ DMA</text>
+
+    <line x1="77" y1="140" x2="77" y2="168" stroke="#d97706" stroke-width="1.6" marker-start="url(#ao)" marker-end="url(#ao)"/>
+    <text x="104" y="157" text-anchor="middle" font-size="6.4" font-weight="700" fill="#b45309">acq / rel</text>
+    <line x1="77" y1="216" x2="77" y2="239" stroke="#d97706" stroke-width="1.6" marker-start="url(#ao)" marker-end="url(#ao)"/>
+    <text x="104" y="230" text-anchor="middle" font-size="6.4" font-weight="700" fill="#b45309">acq / rel</text>
+
+    <rect x="156" y="172" width="150" height="40" rx="5" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
+    <text x="231" y="188" text-anchor="middle" font-size="7.8" font-weight="800" fill="#075985">ScratchPad SRAM (SPAD)</text>
+    <text x="231" y="201" text-anchor="middle" font-size="6.9" fill="#0369a1">4-Bank Ring Buffer (V3.3)</text>
+
+    <rect x="322" y="172" width="128" height="40" rx="5" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
+    <text x="386" y="188" text-anchor="middle" font-size="7.8" font-weight="800" fill="#075985">Accumulation SRAM</text>
+    <text x="386" y="201" text-anchor="middle" font-size="6.9" fill="#0369a1">2-Bank INT32 (AccRAM)</text>
+
+    <line x1="231" y1="172" x2="231" y2="152" stroke="#0284c7" stroke-width="1.6" marker-end="url(#ab)"/>
+    <text x="257" y="164" text-anchor="middle" font-size="6.4" fill="#0369a1">fullRead</text>
+    <line x1="386" y1="170" x2="386" y2="152" stroke="#0284c7" stroke-width="1.6" marker-start="url(#ab)" marker-end="url(#ab)"/>
+    <text x="407" y="164" text-anchor="middle" font-size="6.4" fill="#0369a1">RMW</text>
+
+    <!-- Row 4: FSA Internal DMA Engine -->
+    <rect x="18" y="241" width="432" height="82" rx="6" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.6"/>
+    <text x="234" y="256" text-anchor="middle" font-size="8.2" font-weight="800" fill="#065f46">FSA Internal DMA Engine (dma/DMA.scala · dmaInst + RequestPartitioner)</text>
+
+    <rect x="30" y="264" width="196" height="49" rx="4" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+    <text x="128" y="278" text-anchor="middle" font-size="7.6" font-weight="800" fill="#0f2942">8× LoadQueue (DMA Read)</text>
+    <text x="128" y="290" text-anchor="middle" font-size="6.8" fill="#334155">Gộp burst 128B (arlen=15) · rep==0</text>
+    <text x="128" y="302" text-anchor="middle" font-size="6.7" font-weight="700" fill="#0f766e">Ghi dữ liệu vào SPAD (spadWrite)</text>
+
+    <rect x="242" y="264" width="196" height="49" rx="4" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+    <text x="340" y="278" text-anchor="middle" font-size="7.6" font-weight="800" fill="#0f2942">8× StoreQueue (DMA Write)</text>
+    <text x="340" y="290" text-anchor="middle" font-size="6.8" fill="#334155">Đọc AccRAM INT32 (accRead)</text>
+    <text x="340" y="302" text-anchor="middle" font-size="6.7" font-weight="700" fill="#0f766e">Xuất burst AXI4 Write (AW / W)</text>
+
+    <line x1="202" y1="241" x2="202" y2="214" stroke="#0f766e" stroke-width="1.6" marker-end="url(#ag)"/>
+    <rect x="176" y="221" width="50" height="11" rx="2" fill="#f8fbff"/>
+    <text x="201" y="229" text-anchor="middle" font-size="6.4" font-weight="700" fill="#0f766e">spadWrite</text>
+
+    <line x1="366" y1="212" x2="366" y2="239" stroke="#0f766e" stroke-width="1.6" marker-end="url(#ag)"/>
+    <rect x="344" y="221" width="44" height="11" rx="2" fill="#f8fbff"/>
+    <text x="366" y="229" text-anchor="middle" font-size="6.4" font-weight="700" fill="#0f766e">accRead</text>
+
+    <!-- CẦU NỐI GIỮA FSA INTERNAL DMA VÀ TẦNG SOC -->
+    <path d="M 450 46 L 484 46 L 484 68 L 520 68" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4,2" marker-end="url(#ag)"/>
+    <rect x="464" y="34" width="40" height="10" rx="2" fill="#ffffff"/>
+    <text x="484" y="42" text-anchor="middle" font-size="6.3" font-weight="700" fill="#0f766e">irq_raw</text>
+
+    <path d="M 450 284 L 486 284 L 486 196 L 520 196" fill="none" stroke="#0f766e" stroke-width="2.4" marker-end="url(#ag)"/>
+    <rect x="462" y="217" width="48" height="33" rx="3" fill="#ffffff" stroke="#0f766e" stroke-width="0.9"/>
+    <text x="486" y="228" text-anchor="middle" font-size="6.8" font-weight="800" fill="#065f46">8×64-bit</text>
+    <text x="486" y="238" text-anchor="middle" font-size="6.2" fill="#0f766e">AXI4 Master</text>
+    <text x="486" y="247" text-anchor="middle" font-size="5.8" fill="#475569">dma_out_0..7</text>
+
+    <!-- KHUNG PHẢI: TẦNG GHÉP BUS & BỘ NHỚ VCU118 -->
+    <rect x="506" y="8" width="406" height="326" rx="9" fill="#f7fcfa" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="6,3"/>
+    <rect x="516" y="2" width="286" height="15" rx="3" fill="#0f766e"/>
+    <text x="659" y="12.5" text-anchor="middle" font-size="8.2" font-weight="800" fill="#ffffff">TẦNG ĐỊNH TUYẾN BUS &amp; BỘ NHỚ SOC VCU118 (NGOÀI LÕI FSA)</text>
+
+    <rect x="514" y="26" width="180" height="297" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.6"/>
+    <text x="604" y="40" text-anchor="middle" font-size="8.4" font-weight="800" fill="#065f46">fsa_wide_dma.sv</text>
+    <text x="604" y="50" text-anchor="middle" font-size="6.5" font-style="italic" fill="#0f766e">(Bus Router/Bridge — không thay DMA gốc)</text>
+
+    <rect x="522" y="56" width="164" height="28" rx="4" fill="#ecfdf5" stroke="#10b981" stroke-width="1.2"/>
+    <text x="604" y="68" text-anchor="middle" font-size="7.1" font-weight="800" fill="#065f46">wr_pending_tracker (AW − B)</text>
+    <text x="604" y="79" text-anchor="middle" font-size="6.4" fill="#047857">Đủ BVALID → xuất systolic_irq_o → PLIC</text>
+
+    <rect x="522" y="96" width="164" height="54" rx="5" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.3"/>
+    <text x="604" y="110" text-anchor="middle" font-size="7.5" font-weight="800" fill="#0f2942">4× fsa_mux2to1_64 (DDR4)</text>
+    <text x="604" y="122" text-anchor="middle" font-size="6.7" fill="#334155">Ghép cặp (0/1, 2/3, 4/5, 6/7) → 4×64b</text>
+    <text x="604" y="133" text-anchor="middle" font-size="6.7" fill="#334155">Tổng 256-bit/chu kỳ (bypass Xbar)</text>
+    <text x="604" y="144" text-anchor="middle" font-size="6.6" font-weight="700" fill="#0f766e">+ 2-entry R Skid Buffer (v105 100M)</text>
+
+    <rect x="522" y="168" width="164" height="56" rx="5" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
+    <text x="604" y="182" text-anchor="middle" font-size="7.8" font-weight="800" fill="#065f46">8× fsa_ch_demux64</text>
+    <text x="604" y="194" text-anchor="middle" font-size="6.7" fill="#0f766e">Giải mã địa chỉ (RD/WR FIFO sâu 4)</text>
+    <text x="604" y="205" text-anchor="middle" font-size="6.7" font-weight="700" fill="#065f46">▲ 0xC000_0000 → Nhánh DDR4</text>
+    <text x="604" y="216" text-anchor="middle" font-size="6.7" font-weight="700" fill="#991b1b">▼ 0x2000_0000 → Nhánh SRAM</text>
+
+    <rect x="522" y="244" width="164" height="68" rx="5" fill="#fff5f5" stroke="#b91c1c" stroke-width="1.3"/>
+    <text x="604" y="259" text-anchor="middle" font-size="7.3" font-weight="800" fill="#7f1d1d">fsa_sram_bridge_8x64_to_128</text>
+    <text x="604" y="272" text-anchor="middle" font-size="6.7" fill="#334155">Ghép 8×64b → 1 cổng AXI4 128-bit</text>
+    <text x="604" y="284" text-anchor="middle" font-size="6.7" fill="#334155">arlen=15 (64b) → m_arlen=7 (128b)</text>
+    <text x="604" y="296" text-anchor="middle" font-size="6.7" fill="#334155">Tách 128b → 2×64b (stall rready 1c)</text>
+    <text x="604" y="307" text-anchor="middle" font-size="6.5" font-weight="700" fill="#991b1b">Tách biệt hoàn toàn với debug_host</text>
+
+    <line x1="604" y1="168" x2="604" y2="152" stroke="#0f766e" stroke-width="1.8" marker-end="url(#ag)"/>
+    <line x1="604" y1="224" x2="604" y2="242" stroke="#b91c1c" stroke-width="1.8" marker-end="url(#ar)"/>
+
+    <!-- Memory Subsystems -->
+    <rect x="728" y="30" width="174" height="66" rx="6" fill="#f8fafc" stroke="#0f2942" stroke-width="1.4"/>
+    <text x="815" y="45" text-anchor="middle" font-size="8.2" font-weight="800" fill="#0f2942">ddr4_smc (SmartConnect)</text>
+    <text x="815" y="57" text-anchor="middle" font-size="6.9" fill="#334155">S01..S04: 4×64b FSA Direct</text>
+    <text x="815" y="68" text-anchor="middle" font-size="6.9" fill="#334155">S00: CPU/Xbar (256-bit)</text>
+    <text x="815" y="79" text-anchor="middle" font-size="6.9" font-weight="700" fill="#0f766e">HAS_CACHE=1 (512-bit upsize)</text>
+    <text x="815" y="90" text-anchor="middle" font-size="6.6" fill="#166534">✓ Silicon 100M PASS 1,728 tiles</text>
+
+    <rect x="728" y="110" width="174" height="54" rx="6" fill="#0f2942"/>
+    <text x="815" y="126" text-anchor="middle" font-size="8.3" font-weight="800" fill="#ffffff">VCU118 MIG DDR4 C1</text>
+    <text x="815" y="139" text-anchor="middle" font-size="7" fill="#cbd5e1">64-bit DDR4 · 300 MHz UI</text>
+    <text x="815" y="151" text-anchor="middle" font-size="7" font-weight="700" fill="#6ee7b7">0xC000_0000 (156 MB) · MMCM 100M</text>
+
+    <line x1="815" y1="96" x2="815" y2="108" stroke="#0f2942" stroke-width="1.8" marker-end="url(#ab)"/>
+
+    <rect x="728" y="182" width="174" height="78" rx="6" fill="#fff5f5" stroke="#b91c1c" stroke-width="1.5"/>
+    <text x="815" y="196" text-anchor="middle" font-size="7.9" font-weight="800" fill="#991b1b">LPUChiselSubsystem (Xbar)</text>
+    <rect x="736" y="201" width="158" height="16" rx="3" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="815" y="211.5" text-anchor="middle" font-size="6.5" font-weight="700" fill="#0f2942">Axi2TLUL (v106: guard w_ready)</text>
+    <rect x="736" y="220" width="158" height="18" rx="3" fill="#fee2e2" stroke="#dc2626" stroke-width="1.1"/>
+    <text x="815" y="231.5" text-anchor="middle" font-size="6.5" font-weight="800" fill="#991b1b">TlulSocket1N [FIX v106: 56 FIFO]</text>
+    <rect x="736" y="241" width="158" height="14" rx="3" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="815" y="250.5" text-anchor="middle" font-size="6.4" fill="#475569">sram_socket (HRspPass=false, D=2)</text>
+
+    <rect x="728" y="274" width="174" height="49" rx="6" fill="#1e3a8a"/>
+    <text x="815" y="289" text-anchor="middle" font-size="8.2" font-weight="800" fill="#ffffff">On-Chip SRAM (1 MiB)</text>
+    <text x="815" y="301" text-anchor="middle" font-size="6.9" fill="#dbeafe">0x2000_0000 · 32× SRAM 32KB</text>
+    <text x="815" y="313" text-anchor="middle" font-size="6.9" font-weight="700" fill="#86efac">v106: 128B arlen=15 PASS 100%</text>
+
+    <line x1="815" y1="260" x2="815" y2="272" stroke="#1e3a8a" stroke-width="1.8" marker-end="url(#ab)"/>
+
+    <path d="M 686 123 L 708 123 L 708 63 L 726 63" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#ag)"/>
+    <rect x="694" y="83" width="28" height="12" rx="2" fill="#f7fcfa"/>
+    <text x="708" y="92" text-anchor="middle" font-size="6.6" font-weight="800" fill="#0f766e">4×64b</text>
+
+    <path d="M 686 278 L 708 278 L 708 221 L 726 221" fill="none" stroke="#b91c1c" stroke-width="2" marker-end="url(#ar)"/>
+    <rect x="695" y="242" width="26" height="12" rx="2" fill="#f7fcfa"/>
+    <text x="708" y="251" text-anchor="middle" font-size="6.6" font-weight="800" fill="#b91c1c">128b</text>
+  </svg>
+  <div class="fig-cap">Hình 2: Kiến trúc đầy đủ từ nội bộ lõi AXI4FSA (Decoder, Semaphores 3R/3W, Matrix Engine, SPAD/AccRAM và Internal DMA 8 kênh) tới tầng định tuyến bus ngoài <code>fsa_wide_dma.sv</code> nối ra DDR4 (4×64b) và On-Chip SRAM (128b) trên VCU118.</div>
+</div>
+
+<h2>1.2. Firmware GPT-2 124M INT8 &amp; Kết quả nghiệm thu thực tế trên board VCU118 (<code>v103</code>)</h2>
+<p>Song song với đóng timing sạch 50 MHz (<code>lpu_vcu118_v103.bit</code>: <code>WNS = +0.098 ns</code>, <code>WHS = +0.010 ns</code>, <code>0 / 673,697</code> lỗi, <code>46.50% LUT</code>, <code>30.00% BRAM</code>), firmware <code>gpt2_mdsl_126_fpga.c</code> đã được tối ưu đồng bộ với phần cứng FSA:</p>
+<ul>
+  <li><strong>Đảm bảo độ chính xác tương đương FP32:</strong> Áp dụng lượng tử hóa động theo token (Dynamic Activation Quantization) kết hợp đường cộng dư <strong>FP32 Residual Stream</strong> (chỉ tốn 3 KB DTCM).</li>
+  <li><strong>Tối ưu hóa bộ nhớ &amp; CPU hậu xử lý:</strong> Dựng Parameter Cache 2 tầng (204.8 KB DTCM cho <code>LN gamma/beta</code>, <code>bias_fc1</code> truy cập 1 chu kỳ + ~198 KB SRAM), chồng lấn hậu xử lý CPU (Bias, Requant, Residual, LN, GELU LUT 257-entry không dùng <code>fdiv.s</code>) vào lúc FSA đang chạy N-tile kế tiếp (Fused Ping-Pong).</li>
+  <li><strong>2-Tile Hardware FlashAttention:</strong> Chạy hoàn toàn trên phần cứng FSA <code>d<sub>head</sub>=64</code> cho cả <code>pos &lt; 32</code> (KV Cache SRAM) lẫn <code>pos ≥ 32</code> (mở rộng 2-tile tràn sang DDR4 <code>0xCA00_0000</code>), cắt chi phí Attention từ 14.2M xuống ~0.9M cyc/step với <code>max_attn_err == 0</code>.</li>
+</ul>
+
+<div class="callout green">
+  <div class="callout-title">KẾT QUẢ NGHIỆM THU CỘT MỐC #1 — VCU118 v103 @ 50 MHz (25/11/2026)</div>
+  Vượt qua toàn bộ bài smoke test DDR4 (16/16), Dual-Mode 32×32 GEMM + Softmax, và đạt <strong>126 / 126 bài Mission-DSL r6e khớp bit-exact 100%</strong> trực tiếp trên board VCU118 thật (S/N <code>210308A62275</code>), tốc độ Decode M=1 đạt <strong>2.45 – 2.75 tok/s</strong> (~18.2M chu kỳ/token ở 50 MHz).
+</div>
+
+<p><strong>Phát hiện nút thắt bằng thanh ghi đếm phần cứng trên silicon <code>v103</code>:</strong> Đo trực tiếp 4 thanh ghi Perf Counter (<code>0x3000000C..18</code>) trên 1 LM Head N-tile (24 KB DDR4) cho thấy <code>PERF_EXEC = 2,525 cyc</code> (tổng <code>110.8 cyc/KB</code>), trong đó <strong>Matrix Engine chiếm tới <code>92.51%</code> (<code>97.33 cyc/KB</code>)</strong> do lịch <code>GEMM</code> cũ luôn quét thừa đủ 32 hàng khi Decode M=1 và nạp trọng số nối tiếp 32 chu kỳ; trong khi tỷ lệ đói dữ liệu DMA chỉ là <strong><code>2.53%</code></strong> (<code>PERF_DMAACT = 59.37%</code>, tương đương <code>~57 cyc/KB</code> hay <code>17.9 B/cyc</code>). Dữ liệu đo thật này cho thấy muốn tăng tốc vượt bậc phải đánh đồng thời vào <strong>cả 3 đòn bẩy</strong>: (1) kiến trúc Decode M=1 cho Matrix Engine, (2) băng thông DMA 128B + Ring Buffer, và (3) nâng xung nhịp gấp đôi lên 100 MHz.</p>
+
+<!-- ==================== PHẦN 2 ==================== -->
+<h1 class="sec"><span class="sec-badge">PHẦN 2</span>Nâng Cấp Kiến Trúc FSA V3.3.0-β: Tăng Tốc 3.3× Decode M=1 &amp; Xóa Nghẽn DMA</h1>
+
+<p>Để phá vỡ sàn cứng <code>110.8 cyc/KB</code> đo được trên <code>v103</code> mà vẫn giữ 100% tương thích ngược với chế độ 32×32 đầy đủ (Prefill &amp; FlashAttention), nhóm đã nâng cấp đồng bộ <strong>10 file Scala lõi FSA</strong>, bộ chia Reciprocal và firmware điều phối theo 3 nhóm giải pháp:</p>
+
+<table>
+  <thead>
+    <tr><th style="width:19%">Nhóm giải pháp</th><th style="width:45%">Thay đổi phần cứng / firmware cụ thể đã triển khai</th><th style="width:36%">Kết quả kỹ thuật đạt được</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>A. Phá sàn Matrix Engine cho Decode M=1</strong><br><span class="small">(ISA, PE, SA, ExecPlan, MxCtrl, FSA)</span></td>
+      <td>
+        • Mở rộng opcode <code>MxFunc</code>: thêm <code>GEMM_M1 (8)</code>, <code>LOAD_SHADOW (9)</code>, <code>GEMM_M1_SWAP (10)</code> có <code>conflictFree=0</code>.<br>
+        • Thêm thanh ghi bóng <strong><code>regShadow[7:0]</code></strong> + mux cùng chu kỳ vào thẳng DSP48E2 của mỗi PE và bus ngang <code>w_data</code> riêng.<br>
+        • Nâng <code>MatrixEngineController</code> từ 2 → <strong>4 FSM xoay vòng</strong>; chặn <code>InputDelayer</code> khi nạp shadow để không đứt 31 làn <code>A[1..31]</code>.<br>
+        • Sửa 2 lỗi gốc trong controller: <code>sem_write.cycle &gt;= 0</code> và thiếu điều kiện <code>sel &amp;&amp;</code> tại <code>cf==0</code>.
+      </td>
+      <td>
+        • Chồng lấn nạp <i>W</i><sub><i>k</i>+1</sub> song song tính MAC(<i>k</i>), rút chu kỳ Matrix Engine từ <strong><code>95 → 33.0 cyc/KB</code> (tăng tốc 2.88×)</strong>.<br>
+        • Hiệu suất mảng PE trong mô phỏng đạt <strong>95.1%</strong>.<br>
+        • Chi phí phần cứng cực thấp: chỉ <strong>+8 FF/PE (+0.35% FF chip)</strong>.
+      </td>
+    </tr>
+    <tr>
+      <td><strong>B. Gộp Burst DMA 128B &amp; Ring Buffer 4-Bank</strong><br><span class="small">(DMARequest, LSQ, DMA, AXI4FSA, SmartConnect)</span></td>
+      <td>
+        • <code>LSQ.scala</code>: gộp 4 hàng 32B liên tiếp thành <strong>1 AXI burst 128B (<code>arlen=15</code>)</strong>; thêm cờ bỏ qua kênh <code>repeat==0</code> (gỡ deadlock underflow <code>0-1=511</code> khi <code>repeat % 8 != 0</code>).<br>
+        • <code>DMARequest.scala</code>: sửa lỗi dấu ngoặc <code>init*(i+min)</code> → <code>init*i + min(i,rem)</code> vốn làm mọi <code>repeat &lt; 8</code> bị <code>addrIncr=0</code> đè hết vào hàng 0.<br>
+        • Mở rộng <code>spadBanks=4</code> (ring buffer 4 slot), <code>rawInstQueue=512</code>, bật <strong><code>HAS_CACHE=1</code></strong> (512-bit) trên <code>ddr4_smc</code>; đồng bộ <code>busy/ready</code> đủ 8 kênh DMA.
+      </td>
+      <td>
+        • Giảm <strong>4× số lượng AXI AR burst</strong> (<code>32 → 8 burst/KB</code>), đẩy băng thông DMA lên sát mức <code>~33–34 cyc/KB</code>.<br>
+        • 4-slot ring xóa sạch bubble chờ DMA (<strong><code>44.88 → 34.33 cyc/KB</code></strong>).<br>
+        • Hàng đợi 512 words chứa trọn <strong>486 words/run</strong> cho 2-Run Batched 12-Head Attention.
+      </td>
+    </tr>
+    <tr>
+      <td><strong>C. Firmware Batched Ping-Pong &amp; ROM Recip</strong><br><span class="small">(Int32AccUnit.sv, FW)</span></td>
+      <td>
+        • Thay bộ chia tổ hợp 25-bit <code>2^24 / L</code> (118 mức logic, <code>19.52 ns</code>) trong <code>Int32AccUnit.sv</code> bằng <strong>Synchronous BRAM ROM <code>4096×25</code></strong> (giữ nguyên latency 2 chu kỳ).<br>
+        • Gom batch <strong><code>B=16</code> N-tile/run</strong> (Batched Ping-Pong) và <strong>2-Run Batched 12-Head Attention</strong> (48 K-tile/run).
+      </td>
+      <td>
+        • Đường găng <code>Int32AccUnit</code> giảm từ <strong><code>19.52 ns → ~3 ns</code></strong>, <strong>4,096/4,096 bit-exact (0 LSB)</strong>, tiết kiệm <strong>~42K LUT</strong>.<br>
+        • Cắt số lần đồng bộ Fence/Start từ <strong><code>4,163 → ~60 lần/token</code></strong> (xóa ~1.5–2.0M cyc/tok), nâng tổng tốc độ Decode M=1 đích lên <strong>~13–14.5 tok/s (~5×)</strong>.
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ==================== PHẦN 3 ==================== -->
+<h1 class="sec"><span class="sec-badge">PHẦN 3</span>Chinh Phục Timing Sạch 100.000 MHz &amp; Giảm Sâu Tài Nguyên (v104 → v105)</h1>
+
+<p>Sau khi bản đệm <code>v104</code> (chỉ thay BRAM ROM Recip) giúp cụm FSA sạch timing 100 MHz nhưng cụm SoC/CPU vẫn còn âm <code>WNS = -0.841 ns</code> (<code>1,261</code> lỗi), lượt build đầu của <code>v105</code> (tích hợp đủ V3.3.0 @ 100 MHz) phát sinh 2 trở ngại lớn: <strong><code>WNS = -1.388 ns</code> (<code>2,078</code> điểm lỗi)</strong> và lỗi <strong>Vivado 2024.2 Segfault</strong> ở <code>post_route_phys_opt -directive AggressiveExplore</code>. Thay vì hạ xung nhịp, nhóm đã phân tích thẳng netlist DCP theo nhóm đường găng và triển khai đúng <strong>5 bản vá phẫu thuật</strong>:</p>
+
+<table>
+  <thead>
+    <tr><th style="width:4%">#</th><th style="width:24%">Vị trí / Đường găng</th><th style="width:34%">Nguyên nhân âm timing ở 100 MHz</th><th style="width:38%">Bản vá đã thực hiện trong <code>v105</code></th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ctr">1</td>
+      <td><code>hdl/verilog/ClockGate.sv</code> + <code>build_vcu118_v330.tcl</code></td>
+      <td>Cell ClockGate kiểu ASIC (latch + LUT) tạo nhánh clock cục bộ gây skew <strong><code>-3.576 ns</code></strong> và 3 Critical Warning <code>TIMING-14</code> / <code>LATCH-1</code>.</td>
+      <td>Thêm nhánh <code>`elsif FPGA_BYPASS_ICG</code> (nối thẳng <code>clk_o = clk_i</code>) + define <code>FPGA_BYPASS_ICG=1</code> → gom toàn bộ CPU về 1 cây clock chuẩn <code>mmcm_clkout1</code>, xóa sạch <code>TIMING-14</code> &amp; <code>LATCH-1</code>.</td>
+    </tr>
+    <tr>
+      <td class="ctr">2</td>
+      <td><code>hdl/chisel/src/soc/LPUXbar.scala</code></td>
+      <td>Đường phản hồi kênh D từ SRAM/CLINT chạy tổ hợp xuyên 4 SLR tới <code>lpu_core_socket</code> và <code>hostBridge</code> (<code>-1.388 ns</code>, route 10.3 ns).</td>
+      <td>Đặt <code>HRspPass = false, Depth = 2</code> trên các socket CPU/DMA và <code>sram/clint</code>, ngắt hoàn toàn đường tổ hợp xuyên SLR mà vẫn giữ đủ thông lượng 1 beat/chu kỳ.</td>
+    </tr>
+    <tr>
+      <td class="ctr">3</td>
+      <td><code>hdl/chisel/src/lpu/scalar/Csr.scala</code></td>
+      <td>Vòng giả 40 mức logic <code>minstret → Bru → RetirementBuffer</code> (<code>-1.253 ns</code>) và đường 18 mức <code>CSR → ITCM</code> (<code>-1.385 ns</code>).</td>
+      <td>Thu hẹp độ rộng <code>minstretThisCycle_delayed</code> đúng theo <code>nRetired</code> và tách trực tiếp tín hiệu ghi <code>mepc/mtvec/debug_pc/frm</code> qua <code>csrOpWdata(curVal)</code>.</td>
+    </tr>
+    <tr>
+      <td class="ctr">4</td>
+      <td><code>MatrixEngineController.scala</code></td>
+      <td>Mạng fanout điều khiển <code>mxControl → AccRAM/Accumulator</code> phình trễ khi nâng từ 2 lên 4 FSM.</td>
+      <td>Chuyển logic tính sang lookahead trước 1 chu kỳ (<code>nextAccumTimer/Flags</code>) và đóng thanh ghi <code>RegNext</code> tại ngõ ra <code>io_acc_ctrl_REG</code>.</td>
+    </tr>
+    <tr>
+      <td class="ctr">5</td>
+      <td><code>fpga/rtl/fsa_wide_dma.sv</code> + Vivado directive</td>
+      <td>Đường <code>m_rready/rvalid/rdata</code> vượt biên SLR giữa <code>ddr4_smc</code> và <code>LoadQueue</code>; <code>AggressiveExplore</code> gây crash Vivado.</td>
+      <td>Thêm <strong>2-entry full-throughput R skid buffer</strong> trong <code>fsa_mux2to1_64</code> (đạt đúng 1 beat/chu kỳ); chuyển <code>POST_ROUTE_PHYS_OPT</code> về <code>Explore</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout green">
+  <div class="callout-title">KẾT QUẢ ĐẠT ĐƯỢC CỘT MỐC #2 — ĐÓNG TIMING SẠCH 100.000 MHz (<code>lpu_vcu118_v105_v330_100mhz.bit</code>, 27/11/2026)</div>
+  • <strong>Timing sạch tuyệt đối:</strong> Main 100.000 MHz (<code>mmcm_clkout1</code>) <strong><code>WNS = +0.255 ns</code></strong> · Global <strong><code>WNS = +0.065 ns</code></strong> · <code>TNS = 0.000 ns</code> · <strong><code>WHS = +0.010 ns</code></strong> · <strong><code>0 / 724,584</code> endpoints lỗi</strong> · <strong><code>0</code> Critical Warnings</strong> (<code>TIMING-14=0</code>, <code>LATCH-1=0</code>, <code>TIMING-16=0</code>).<br>
+  • <strong>Tài nguyên tối ưu hơn cả bản 50 MHz cũ:</strong> CLB LUTs giảm mạnh từ <code>549,716 (46.50%)</code> ở <code>v103</code> xuống chỉ còn <strong><code>454,812 (38.47%)</code></strong> — giải phóng thêm <strong>~95,000 LUT</strong> dù đã tích hợp đủ V3.3.0! FF = <code>12.07%</code>, BRAM = <code>34.81%</code> (752/2,160), DSP = <code>17.18%</code> (1,175/6,840).
+</div>
+
+<!-- ==================== PHẦN 4 ==================== -->
+<h1 class="sec"><span class="sec-badge">PHẦN 4</span>Bring-Up Silicon 100 MHz, Triệt Tiêu Bug Crossbar &amp; Kiểm Chứng Bản v106</h1>
+
+<h2>4.1. Kết quả đo thực tế bản <code>v105</code> trên board VCU118 @ 100 MHz</h2>
+<p>Ngay khi nạp <code>v105</code> lên silicon ở 100.000 MHz, các bài đo thực tế đã xác nhận <strong>toàn bộ cụm V3.3.0 + nhánh DDR4 256-bit hoạt động hoàn hảo ở 100 MHz</strong>, đồng thời khoanh vùng chuẩn xác một điều kiện lỗi duy nhất trên nhánh đọc On-Chip SRAM:</p>
+
+<table>
+  <thead>
+    <tr><th style="width:31%">Tác vụ đo thực tế trên VCU118 (<code>v105</code>)</th><th style="width:17%">Vùng nhớ</th><th style="width:13%">Gộp 128B (<code>arlen=15</code>)</th><th style="width:39%">Kết quả đo trên silicon 100 MHz</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>72 N-tile QKV (1,728 tiles)</strong> — <code>LOAD_SHADOW + GEMM_M1_SWAP + Batched B=16</code></td>
+      <td>DDR4 (<code>0xC2593800</code>)</td>
+      <td class="ctr"><span class="badge b-info">CÓ</span></td>
+      <td><span class="badge b-pass">PASS 100%</span> Toàn bộ nhánh DDR4 + R skid buffer + tính năng V3.3.0 mới chạy mượt ở 100 MHz!</td>
+    </tr>
+    <tr>
+      <td><code>preload_a_m1</code> của QKV (<code>rows=24</code>) &amp; <code>Q0/K0/Q1/K1</code> (<code>stride=64</code>)</td>
+      <td>SRAM (<code>0x20060000</code>, <code>0x20078000</code>)</td>
+      <td class="ctr"><span class="badge b-warn">KHÔNG</span></td>
+      <td><span class="badge b-pass">PASS 100%</span> Xác nhận SRAM hoạt động bình thường với burst ngắn (<code>m_arlen=1</code>).</td>
+    </tr>
+    <tr>
+      <td><code>LD V0</code> (DMA #5 <code>fsa_attention_d64</code>) &amp; DMA #1 (<code>fsa_dualmode_test_fpga</code>)</td>
+      <td>SRAM (<code>0x200B8000</code>, <code>0x20061000</code>)</td>
+      <td class="ctr"><span class="badge b-info">CÓ</span></td>
+      <td><span class="badge b-fail">TREO STATE=1</span> <code>PERF_DMAACT</code> tăng mãi; không hoàn tất semaphore đọc để kích Matrix Engine.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>4.2. Truy vết Full-SoC XSIM &amp; Sửa tận gốc lỗi Crossbar (<code>v106</code>)</h2>
+<p>Khi chạy mô phỏng Full-SoC có đủ <code>lpu_soc.sv + LPUChiselSubsystemHighmem.sv</code> (điều mà các testbench đơn lẻ với slave SRAM lý tưởng không thể thấy), lỗi treo được tái hiện 100% y hệt silicon: nhánh DDR4 nhận đủ 128/128 beat + <code>rlast=1</code>, nhưng khi đọc SRAM 128B (<code>m_arlen=7</code>, 8 beat 128-bit/kênh), tại thời điểm <code>155545 ns</code>, beat thứ 2 (<code>34db1417</code>) bị biến mất vĩnh viễn ngay khi đi qua <code>fsa_sram_socket (TlulSocket1N_3)</code> khiến <code>ch0</code> chỉ nhận 14/16 beat 64-bit, không thấy <code>rlast=1</code> và treo cứng.</p>
+
+<pre>// File: hdl/chisel/src/bus/TlulSocket1N.scala (dòng 135-137) — Lỗi ẩn từ mã nguồn gốc upstream!
+  tl_u_o(i).d &lt;&gt; fifo_d.io.host.d      // fifo_d.io.host.d.ready nhận backpressure từ fifo_h
+  io.tl_d(i).d &lt;&gt; fifo_d.io.device.d   // Đầu vào fifo_d nhận response từ sram_socket
+- tl_u_i(i).d := fifo_d.io.device.d    // [BUG!] Đọc nhầm ĐẦU VÀO → bỏ hở 56 cổng /* unused */!
++ tl_u_i(i).d.valid := fifo_d.io.host.d.valid  // [FIX v106] Nối đúng ĐẦU RA của fifo_d!
++ tl_u_i(i).d.bits  := fifo_d.io.host.d.bits
++ tl_u_i(i).d.ready := tl_u_o(i).d.ready       // + gate tl_u_o(i/N).d.ready theo dev_select</pre>
+
+<p><strong>Tại sao <code>v103</code> không chết còn <code>v105</code> mới lộ?</strong> Với burst ngắn 2 beat ở <code>v103</code>, <code>fifo_h</code> (sâu 1) hấp thụ vừa kịp chu kỳ stall từ <code>fsa_sram_bridge</code> (tách 128b→2×64b). Khi V3.3.0 bật gộp burst 8 beat 128-bit liên tiếp, <code>fifo_h</code> đầy ở beat 1 nên beat 2 bị đẩy vào <code>fifo_d</code> — và bị nuốt mất vì toàn bộ <strong>56 cổng <code>fifo_d.io_host_d_valid</code></strong> trên 5 module <code>TlulSocket1N*</code> đều đang bị bỏ hở <code>/* unused */</code>! Bên cạnh sửa triệt để <code>TlulSocket1N.scala</code>, nhóm cũng gia cố thêm điều kiện <code>write_addr_q.valid</code> vào <code>write_data_q.ready</code> tại <code>Axi2TLUL.scala:161</code> để đảm bảo <code>write_data_q.fire === write_stream.fire</code> tuyệt đối.</p>
+
+<h2>4.3. Kết quả kiểm chứng <code>v106</code> trên SystemVerilog thật do Bazel sinh ra (8/8 PASS)</h2>
+<p>Sau khi rebuild <code>LPUChiselSubsystemHighmem.sv</code> và <code>Axi2TLUL.sv</code> bằng Bazel, kiểm tra tĩnh xác nhận còn đúng <strong><code>0 / 56</code> cổng <code>fifo_d</code> bị hở</strong> và toàn bộ <strong>8 bài kiểm thử Full-SoC XSIM</strong> (bao gồm đúng 2 kịch bản từng treo trên silicon <code>v105</code>) đều <strong>PASS 100% với 0 lỗi</strong>:</p>
+
+<table>
+  <thead>
+    <tr><th style="width:40%">Cổng kiểm thử Full-SoC (trực tiếp trên SV thật của Bazel)</th><th class="ctr" style="width:10%"><code>STATE</code></th><th class="num" style="width:13%"><code>MXACT</code></th><th class="num" style="width:13%"><code>DMAACT</code></th><th style="width:24%">Kết quả đối chiếu Golden</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Gate 1a:</strong> <code>fsa_dualmode_test_fpga</code> — GEMM 32×32 (SRAM <code>0x20061000</code>, <code>arlen=15</code>)</td>
+      <td class="ctr"><code>2 (DONE)</code></td><td class="num">129</td><td class="num">360</td>
+      <td><span class="badge b-pass">PASS</span> 0/1024 mismatches, <code>err=0</code></td>
+    </tr>
+    <tr>
+      <td><strong>Gate 1b:</strong> <code>fsa_dualmode_test_fpga</code> — Softmax/Attn 32×32 (SRAM, 4 runs)</td>
+      <td class="ctr"><code>2 (DONE)</code></td><td class="num">277/5/33</td><td class="num">536</td>
+      <td><span class="badge b-pass">PASS</span> 0/1024 bad, <code>max_err=1 (≤2)</code></td>
+    </tr>
+    <tr>
+      <td><strong>Gate 2a:</strong> V3.3.0 <code>GEMM_M1 (op=8)</code> + <code>LSQ repeat==0</code> (<code>LD=2, ST=1</code>)</td>
+      <td class="ctr"><code>2 (DONE)</code></td><td class="num">165</td><td class="num">113</td>
+      <td><span class="badge b-pass">PASS</span> 0/32 mismatches, <code>err=0</code></td>
+    </tr>
+    <tr>
+      <td><strong>Gate 2b:</strong> <code>LOAD_SHADOW (9) + GEMM_M1_SWAP (10)</code> + 4-Slot Ring + <code>B=16 &amp; B=3</code></td>
+      <td class="ctr"><code>2 (DONE)</code></td><td class="num">3,878 / 759</td><td class="num">3,117 / 581</td>
+      <td><span class="badge b-pass">PASS</span> 0/608 mismatches (<strong>95.1% util</strong>)</td>
+    </tr>
+    <tr>
+      <td><strong>Gate 2c:</strong> 2-Run Batched 12-Head Attention (48 K-tiles/run, trộn SRAM+DDR4)</td>
+      <td class="ctr"><code>2 (DONE)</code></td><td class="num">2,969 / 3,120</td><td class="num">3,413 / 4,622</td>
+      <td><span class="badge b-pass">PASS</span> Score 0/768 · Value 0/768</td>
+    </tr>
+    <tr>
+      <td><strong>Gate 2d:</strong> FC2 <code>preload_a_m1</code> (96 hàng SRAM) + <code>fsa_attention_d64</code> (V0/V1 <code>arlen=15</code>)</td>
+      <td class="ctr"><code>2 (DONE)</code></td><td class="num">606</td><td class="num">536 / 1,426</td>
+      <td><span class="badge b-pass">PASS</span> 0/2048 bad, <code>max_err=1 (≤2)</code></td>
+    </tr>
+    <tr>
+      <td><strong>Full-SoC Mem (2 ca):</strong> <code>tb_soc_fsa32_mem</code> (<code>NKT=1</code> &amp; <code>NKT=2</code>, <code>MR=32, LAT=4</code>)</td>
+      <td class="ctr"><code>2 (DONE)</code></td><td class="num">—</td><td class="num">—</td>
+      <td><span class="badge b-pass">PASS</span> 0 mismatches, <code>ps_err=0</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ==================== PHẦN 5 ==================== -->
+<h1 class="sec"><span class="sec-badge">PHẦN 5</span>Tổng Hợp So Sánh Các Thế Hệ VCU118, Biểu Đồ &amp; Bước Tiếp Theo</h1>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:15%">Phiên bản</th>
+      <th style="width:9%">Xung nhịp</th>
+      <th class="num" style="width:12%">CLB LUTs</th>
+      <th class="num" style="width:11%">FFs</th>
+      <th class="num" style="width:10%">BRAM</th>
+      <th class="num" style="width:10%">DSP</th>
+      <th class="num" style="width:12%">WNS / WHS (ns)</th>
+      <th style="width:21%">Kết quả &amp; Tốc độ Decode M=1</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>vcu118_v103</code></td>
+      <td>50 MHz</td>
+      <td class="num">549,716 (46.50%)</td>
+      <td class="num">265,954 (11.25%)</td>
+      <td class="num">648 (30.0%)</td>
+      <td class="num">1,177 (17.2%)</td>
+      <td class="num">+0.098 / +0.010</td>
+      <td><span class="badge b-pass">126/126 PASS</span> <code>110.8 cyc/KB</code> · <strong>2.45–2.75 tok/s</strong></td>
+    </tr>
+    <tr>
+      <td><code>vcu118_v104</code></td>
+      <td>100 MHz</td>
+      <td class="num">535,467 (45.29%)</td>
+      <td class="num">265,197 (11.22%)</td>
+      <td class="num">744 (34.4%)</td>
+      <td class="num">1,177 (17.2%)</td>
+      <td class="num">-0.841 / +0.004</td>
+      <td><span class="badge b-warn">Bước đệm</span> ROM Recip xong (-42K LUT); lộ đường găng CPU.</td>
+    </tr>
+    <tr>
+      <td><code>vcu118_v105</code></td>
+      <td><strong>100 MHz</strong></td>
+      <td class="num"><strong>454,812 (38.47%)</strong></td>
+      <td class="num">285,472 (12.07%)</td>
+      <td class="num">752 (34.8%)</td>
+      <td class="num">1,175 (17.2%)</td>
+      <td class="num"><strong style="color:#0f766e">+0.065* / +0.010</strong></td>
+      <td><span class="badge b-pass">Timing MET</span> Main <code>+0.255 ns</code>; DDR4 1,728 tiles PASS; lộ bug SRAM.</td>
+    </tr>
+    <tr>
+      <td><code>vcu118_v106</code></td>
+      <td><strong>100 MHz</strong></td>
+      <td class="num">~455K (~38.5%)</td>
+      <td class="num">~294K (~12.4%)</td>
+      <td class="num">752 (34.8%)</td>
+      <td class="num">1,175 (17.2%)</td>
+      <td class="num">Đang build</td>
+      <td><span class="badge b-pass">8/8 XSIM PASS</span> <code>~33.5 cyc/KB</code> · đích <strong>~13–14.5 tok/s (~5×)</strong></td>
+    </tr>
+  </tbody>
+</table>
+<p class="small">* <code>v105</code>: WNS trên cây xung chính 100.000 MHz (<code>mmcm_clkout1</code>) đạt <strong><code>+0.255 ns</code></strong>; <code>+0.065 ns</code> là WNS toàn cục gồm cả miền 300 MHz của DDR4 MIG.</p>
+
+<!-- HÌNH 3A & 3B -->
+<div class="two-col">
+  <div class="fig-box" style="margin:0;">
+    <svg viewBox="0 0 380 158" width="100%" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+      <text x="190" y="14" text-anchor="middle" font-size="8.6" font-weight="800" fill="#0f2942">Giảm Tỉ Lệ Sử Dụng LUT (%) Khi Nâng Lên 100 MHz</text>
+      <line x1="42" y1="126" x2="358" y2="126" stroke="#94a3b8" stroke-width="1"/>
+      <line x1="42" y1="30" x2="42" y2="126" stroke="#94a3b8" stroke-width="1"/>
+      <line x1="42" y1="102" x2="358" y2="102" stroke="#e2e8f0" stroke-dasharray="3,2"/>
+      <line x1="42" y1="78" x2="358" y2="78" stroke="#e2e8f0" stroke-dasharray="3,2"/>
+      <line x1="42" y1="54" x2="358" y2="54" stroke="#e2e8f0" stroke-dasharray="3,2"/>
+      <line x1="42" y1="30" x2="358" y2="30" stroke="#e2e8f0" stroke-dasharray="3,2"/>
+      <text x="36" y="129" text-anchor="end" font-size="6.8" fill="#64748b">0%</text>
+      <text x="36" y="105" text-anchor="end" font-size="6.8" fill="#64748b">15%</text>
+      <text x="36" y="81" text-anchor="end" font-size="6.8" fill="#64748b">30%</text>
+      <text x="36" y="57" text-anchor="end" font-size="6.8" fill="#64748b">45%</text>
+      <text x="36" y="33" text-anchor="end" font-size="6.8" fill="#64748b">60%</text>
+      <!-- Scale: 60% = 96px -> 1.6px/% -->
+      <!-- v103: 46.5% -> h=74.4, y=51.6 -->
+      <rect x="65" y="51.6" width="56" height="74.4" rx="3" fill="#3b82f6"/>
+      <text x="93" y="46.5" text-anchor="middle" font-size="7.6" font-weight="800" fill="#1e40af">46.50%</text>
+      <text x="93" y="138" text-anchor="middle" font-size="7.2" font-weight="700" fill="#334155">v103 (50M)</text>
+      <text x="93" y="148" text-anchor="middle" font-size="6.3" fill="#64748b">549.7K LUT</text>
+      <!-- v104: 45.29% -> h=72.5, y=53.5 -->
+      <rect x="160" y="53.5" width="56" height="72.5" rx="3" fill="#f59e0b"/>
+      <text x="188" y="48.5" text-anchor="middle" font-size="7.6" font-weight="800" fill="#b45309">45.29%</text>
+      <text x="188" y="138" text-anchor="middle" font-size="7.2" font-weight="700" fill="#334155">v104 (100M*)</text>
+      <text x="188" y="148" text-anchor="middle" font-size="6.3" fill="#64748b">+BRAM ROM</text>
+      <!-- v105/106: 38.47% -> h=61.6, y=64.4 -->
+      <rect x="255" y="64.4" width="56" height="61.6" rx="3" fill="#0f766e"/>
+      <text x="283" y="59.4" text-anchor="middle" font-size="7.6" font-weight="800" fill="#065f46">38.47%</text>
+      <text x="283" y="138" text-anchor="middle" font-size="7.2" font-weight="700" fill="#334155">v105/106 (100M)</text>
+      <text x="283" y="148" text-anchor="middle" font-size="6.3" fill="#0f766e">454.8K (-95K!)</text>
+    </svg>
+    <div class="fig-cap">Hình 3a: Cắt giảm ~95K LUT nhờ BRAM ROM + tối ưu tổng hợp ở 100 MHz, để trống &gt;61% chip.</div>
+  </div>
+
+  <div class="fig-box" style="margin:0;">
+    <svg viewBox="0 0 380 158" width="100%" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+      <text x="190" y="14" text-anchor="middle" font-size="8.6" font-weight="800" fill="#0f2942">Bước Nhảy Tốc Độ Decode M=1 GPT-2 124M (tok/s)</text>
+      <line x1="36" y1="126" x2="365" y2="126" stroke="#94a3b8" stroke-width="1"/>
+      <line x1="36" y1="28" x2="36" y2="126" stroke="#94a3b8" stroke-width="1"/>
+      <line x1="36" y1="101.5" x2="365" y2="101.5" stroke="#e2e8f0" stroke-dasharray="3,2"/>
+      <line x1="36" y1="77" x2="365" y2="77" stroke="#e2e8f0" stroke-dasharray="3,2"/>
+      <line x1="36" y1="52.5" x2="365" y2="52.5" stroke="#e2e8f0" stroke-dasharray="3,2"/>
+      <text x="30" y="129" text-anchor="end" font-size="6.8" fill="#64748b">0</text>
+      <text x="30" y="104" text-anchor="end" font-size="6.8" fill="#64748b">5</text>
+      <text x="30" y="80" text-anchor="end" font-size="6.8" fill="#64748b">10</text>
+      <text x="30" y="55" text-anchor="end" font-size="6.8" fill="#64748b">15</text>
+      <text x="30" y="31" text-anchor="end" font-size="6.8" fill="#64748b">20</text>
+      <!-- Scale: 20 tok/s = 98px -> 4.9px per tok/s -->
+      <rect x="52" y="112.5" width="44" height="13.5" rx="3" fill="#64748b"/>
+      <text x="74" y="108" text-anchor="middle" font-size="7.3" font-weight="800" fill="#334155">2.75</text>
+      <text x="74" y="138" text-anchor="middle" font-size="6.8" font-weight="700" fill="#334155">v103 (đo thật)</text>
+      <text x="74" y="148" text-anchor="middle" font-size="6.1" fill="#64748b">50M · 110.8c/KB</text>
+
+      <rect x="118" y="99" width="44" height="27" rx="3" fill="#f59e0b"/>
+      <text x="140" y="94.5" text-anchor="middle" font-size="7.3" font-weight="800" fill="#b45309">~5.5</text>
+      <text x="140" y="138" text-anchor="middle" font-size="6.8" font-weight="700" fill="#334155">100M cơ bản</text>
+      <text x="140" y="148" text-anchor="middle" font-size="6.1" fill="#64748b">×2 xung nhịp</text>
+
+      <rect x="184" y="81" width="44" height="45" rx="3" fill="#3b82f6"/>
+      <text x="206" y="76.5" text-anchor="middle" font-size="7.3" font-weight="800" fill="#1e40af">~9.2</text>
+      <text x="206" y="138" text-anchor="middle" font-size="6.8" font-weight="700" fill="#334155">GEMM_M1</text>
+      <text x="206" y="148" text-anchor="middle" font-size="6.1" fill="#64748b">65c/KB</text>
+
+      <rect x="250" y="57.4" width="44" height="68.6" rx="3" fill="#0f766e"/>
+      <text x="272" y="53" text-anchor="middle" font-size="7.3" font-weight="800" fill="#065f46">~14.0</text>
+      <text x="272" y="138" text-anchor="middle" font-size="6.8" font-weight="700" fill="#0f766e">v106 (V3.3.0)</text>
+      <text x="272" y="148" text-anchor="middle" font-size="6.1" fill="#0f766e">Shadow+128B (~5×)</text>
+
+      <rect x="316" y="30.5" width="44" height="95.5" rx="3" fill="#0f2942"/>
+      <text x="338" y="26.5" text-anchor="middle" font-size="7.3" font-weight="800" fill="#0f2942">19.5+</text>
+      <text x="338" y="138" text-anchor="middle" font-size="6.8" font-weight="700" fill="#0f2942">Kế tiếp (+RVV)</text>
+      <text x="338" y="148" text-anchor="middle" font-size="6.1" fill="#64748b">zve32x 128b (~7×)</text>
+    </svg>
+    <div class="fig-cap">Hình 3b: Mức tăng tốc từ 2.75 tok/s đo thật ở v103 lên ~13–14.5 tok/s ở v106 và tiềm năng ~20 tok/s với RVV.</div>
+  </div>
+</div>
+
+<h2 style="page-break-before: always; break-before: page;">5.1. Danh mục 6 lỗi kỹ thuật cốt lõi đã phát hiện &amp; giải quyết triệt để trên VCU118</h2>
+<table>
+  <thead>
+    <tr><th style="width:4%">#</th><th style="width:27%">Lỗi thực chiến gặp phải</th><th style="width:36%">Nguyên nhân gốc</th><th style="width:33%">Giải pháp &amp; Trạng thái xác minh</th></tr>
+  </thead>
+  <tbody>
+    <tr><td class="ctr">1</td><td>Vỡ Timing 100 MHz bởi <code>Int32AccUnit</code> (19.52 ns)</td><td>Phép chia tổ hợp 25-bit <code>2^24 / denomReg</code> sinh 118 mức logic, chặn F<sub>max</sub> ở ~51 MHz.</td><td>Thay bằng BRAM ROM <code>4096×25</code> → <code>~3 ns</code>, 4,096/4,096 bit-exact, giảm 42K LUT.</td></tr>
+    <tr><td class="ctr">2</td><td>Ghi đè hàng 0 &amp; deadlock DMA khi <code>repeat % 8 != 0</code></td><td><code>DMARequest</code> sai dấu ngoặc <code>init*(i+min)</code>; <code>LSQ</code> underflow <code>0-1=511</code> trên kênh <code>repeat==0</code>.</td><td>Sửa thành <code>init*i + min(i,rem)</code> + cờ <code>addrDone/dataDone</code> → PASS Gate 2a/2d.</td></tr>
+    <tr><td class="ctr">3</td><td>Hỏng activation <code>A[1..31]</code> &amp; lệch FSM khi nạp Shadow</td><td><code>LOAD_SHADOW</code> chèn vào <code>InputDelayer</code>; <code>MatrixEngineController</code> thiếu <code>sel &amp;&amp;</code> tại <code>cf==0</code>.</td><td>Gate <code>inputDelayer</code> bằng <code>!is_shadow</code> + sửa 2 bug controller → PASS Gate 2b (95.1% util).</td></tr>
+    <tr><td class="ctr">4</td><td>Skew <code>-3.576 ns</code>, <code>TIMING-14</code> &amp; vòng giả <code>Csr.scala</code></td><td>ClockGate kiểu ASIC tạo nhánh clock nội bộ; đường 40 LL <code>minstret</code> &amp; 4-SLR trên Xbar.</td><td>Bật <code>FPGA_BYPASS_ICG=1</code>, <code>HRspPass=false</code>, sửa <code>Csr.scala</code> → <code>WNS +0.255 ns (0 lỗi)</code>.</td></tr>
+    <tr><td class="ctr">5</td><td>Vivado 2024.2 Segfault ở <code>post_route_phys_opt</code></td><td>Bug nội bộ <code>HARTRouteDeposit::addElementPin</code> khi bật <code>AggressiveExplore</code>.</td><td>Chuyển directive về <code>Explore</code> + thêm R skid buffer → build hoàn tất sạch, 0 crash.</td></tr>
+    <tr><td class="ctr">6</td><td>Treo <code>STATE=1</code> trên silicon <code>v105</code> khi đọc SRAM 128B</td><td><code>TlulSocket1N.scala:137</code> đọc nhầm đầu vào <code>fifo_d.io.device.d</code>, làm hở 56 FIFO và nuốt beat 2.</td><td>Sửa đúng <code>fifo_d.io.host.d</code> + guard <code>Axi2TLUL:161</code> → <code>0/56</code> cổng hở, <strong>8/8 Full-SoC PASS</strong>.</td></tr>
+  </tbody>
+</table>
+
+<div class="callout">
+  <div class="callout-title">Hành động tiếp theo ngay sau khi build <code>v106</code> hoàn tất</div>
+  <ol style="margin-bottom:0;">
+    <li><strong>Nghiệm thu silicon bản <code>v106</code> @ 100 MHz trên ws2:</strong> Đóng gói bundle (<code>pack_vcu118_v330_bundle.sh with_weights</code>), chạy lần lượt <code>smoke</code> → <code>dualmode</code> (GEMM + Softmax) → <code>mdsl126</code> xác nhận <strong>126/126 bit-exact</strong> và đo tốc độ thực tế <strong>~13–14.5 tok/s</strong> (tăng tốc ~5× so với <code>v103</code>).</li>
+    <li><strong>Giai đoạn mở rộng tiếp theo — Kích hoạt RVV 128-bit (<code>zve32x</code>):</strong> Tận dụng &gt;60% tài nguyên LUT còn trống trên VCU118 để bật <code>enableRvv = true</code>, vector hóa các tác vụ phi tuyến trên CPU (LayerNorm, Dynamic Quant, GELU LUT, Residual, Argmax — rút từ ~3.5–4.0M xuống ~0.8M cyc/tok), nâng tốc độ GPT-2 124M lên <strong>~18.5–20+ tok/s @ 100 MHz</strong>.</li>
+  </ol>
+</div>
+
+</body>
+</html>

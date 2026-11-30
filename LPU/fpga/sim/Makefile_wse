@@ -1,0 +1,19 @@
+# Cocotb/Verilator Makefile for weight_stream_engine.sv (R6.1).
+#   cd fpga/sim && make -f Makefile_wse
+SIM            ?= verilator
+TOPLEVEL_LANG  ?= verilog
+TOPLEVEL       ?= weight_stream_engine
+MODULE         ?= tb_weight_stream_engine
+
+VERILOG_SOURCES := $(abspath ../../hdl/verilog/systolic/rtl/weight_stream_engine.sv)
+
+ifeq ($(SIM),verilator)
+  COMPILE_ARGS += --sv +incdir+$(abspath ../rtl) -Wno-UNOPTFLAT -Wno-WIDTH
+  ifeq ($(WAVES),1)
+    COMPILE_ARGS += --trace
+  endif
+endif
+
+export PYTHONPATH := $(abspath .):$(PYTHONPATH)
+
+include $(shell cocotb-config --makefiles)/Makefile.sim

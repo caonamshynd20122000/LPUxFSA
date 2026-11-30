@@ -1,0 +1,15 @@
+# Root monorepo safety ignores
+*.bit
+*.bin
+*.elf
+*.tar.gz
+*.dcp
+*.ltx
+*.vcd
+*.fst
+.Xil/
+__pycache__/
+*.pyc
+.venv/
+sim_build/
+vivado_*/
