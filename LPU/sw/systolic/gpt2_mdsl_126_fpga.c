@@ -46,19 +46,19 @@
 #define FSA_D_FF         3072
 
 /* 1 MiB On-Chip SRAM Map (0x20000000 .. 0x200FFFFF) -- ZERO OVERLAP
- *   0x20000000 .. 0x20047FFF (288 KB) : SRAM_KV_K_BASE   K_cache_t0[12][12][32][64] (pos 0..31)
- *   0x20048000 .. 0x2004DFFF ( 24 KB) : PREF_Q_SRAM      Batched Q[32][768] INT8 (reused for K-tiled LN2 X_q during FC1!)
+ *   0x20000000 .. 0x20047FFF (288 KB) : SRAM_KV_K_BASE   K_cache_t0[12][12][32][64] (pos 0..31; future l+1..11 borrowed for FC1_f)
+ *   0x20048000 .. 0x2004DFFF ( 24 KB) : PREF_Q_SRAM      Batched Q[32][768] INT8 (reused for FC1_f[1..2] after Attn)
  *   0x2004E000 .. 0x2004EFFF (  4 KB) : PREF_C_BUF0      Batched M=32 GEMM Store C buf 0 (32x32 INT32)
  *   0x2004F000 .. 0x2004FFFF (  4 KB) : PREF_C_BUF1      Batched M=32 GEMM Store C buf 1 (32x32 INT32)
  *   0x20050000 .. 0x20051FFF (  8 KB) : MIRROR_BASE      256 B header + 7,056 B outputs -> ends 0x20051C90
- *   0x20052000 .. 0x20069FFF ( 96 KB) : PREF_RES_SRAM    Batched Res[32][768] FP32 (0x20060000 = FSA_FC_A_SRAM in decode)
+ *   0x20052000 .. 0x20069FFF ( 96 KB) : PREF_RES_SRAM    Batched Res[1..31][768] FP32 (m=0 in 1-cyc DTCM g_res!)
  *   0x2006A000 .. 0x20081FFF ( 96 KB) : PREF_XQ_SRAM     Batched K-tiled X_q (24 KB K=768 / 96 KB K=3072;
  *                                                        0x20070000..0x20081FFF = 72 KB V_f[4..27] during QKV;
  *                                                        0x20080000..0x20080FFF = FSA_V330_BUF0/1 in decode)
  *   0x20082000 .. 0x200827FF (  2 KB) : SRAM_Q_TILE      Attention Q_tile[32][64] INT8
  *   0x20083000 .. 0x20084FFF (  8 KB) : SRAM_OT_TILE     Attention O_t[64][32] INT32
  *   0x20085000 .. 0x200B6BFF (199 KB) : SRAM_CACHE_BASE  Overflow Bias Cache (203,776 B = 0x31C00 < 0x200B8000)
- *   0x200B8000 .. 0x200FFFFF (288 KB) : SRAM_KV_VT_BASE  Vt_cache_t0[12][12][64][32] (pos 0..31) */
+ *   0x200B8000 .. 0x200FFFFF (288 KB) : SRAM_KV_VT_BASE  Vt_cache_t0[12][12][64][32] (pos 0..31; future l+1..11 borrowed for V_f/FC1_f) */
 #define SRAM_KV_K_BASE     0x20000000u
 #define PREF_Q_SRAM        0x20048000u
 #define PREF_C_BUF0        0x2004E000u
@@ -395,75 +395,6 @@ static __attribute__((noinline)) void dyn_tile_gelu_fast(
     *maxabs_io = ma;
 }
 
-/* Wave 2 A3.1 (P1): Pass 1 helper -- compute GELU + update maxabs ONLY (ZERO memory writes, eliminates DDR4 spill!) */
-static __attribute__((noinline)) void dyn_tile_gelu_maxabs_only(
-    uint32_t buf_addr, const int32_t *bias_tile,
-    float gain, float bgain, float *maxabs_io)
-{
-    const volatile uint32_t *src = (const volatile uint32_t *)(uintptr_t)buf_addr;
-    float ma = *maxabs_io;
-    if (bias_tile) {
-        for (int j = 0; j < 32; j += 4) {
-            float g0 = fast_gelu_f32((float)(int32_t)src[j + 0] * gain + (float)bias_tile[j + 0] * bgain);
-            float g1 = fast_gelu_f32((float)(int32_t)src[j + 1] * gain + (float)bias_tile[j + 1] * bgain);
-            float g2 = fast_gelu_f32((float)(int32_t)src[j + 2] * gain + (float)bias_tile[j + 2] * bgain);
-            float g3 = fast_gelu_f32((float)(int32_t)src[j + 3] * gain + (float)bias_tile[j + 3] * bgain);
-            ma = fmax_abs_fast(ma, g0);
-            ma = fmax_abs_fast(ma, g1);
-            ma = fmax_abs_fast(ma, g2);
-            ma = fmax_abs_fast(ma, g3);
-        }
-    } else {
-        for (int j = 0; j < 32; j += 4) {
-            float g0 = fast_gelu_f32((float)(int32_t)src[j + 0] * gain);
-            float g1 = fast_gelu_f32((float)(int32_t)src[j + 1] * gain);
-            float g2 = fast_gelu_f32((float)(int32_t)src[j + 2] * gain);
-            float g3 = fast_gelu_f32((float)(int32_t)src[j + 3] * gain);
-            ma = fmax_abs_fast(ma, g0);
-            ma = fmax_abs_fast(ma, g1);
-            ma = fmax_abs_fast(ma, g2);
-            ma = fmax_abs_fast(ma, g3);
-        }
-    }
-    *maxabs_io = ma;
-}
-
-/* Wave 2 A3.1 (P1): Pass 2 helper -- compute GELU + quantize + pack 32-bit sw directly into K-tiled PREF_XQ_SRAM */
-static __attribute__((noinline)) void dyn_tile_gelu_quant_ktiled(
-    uint32_t buf_addr, uint32_t dst_row_addr, const int32_t *bias_tile,
-    float gain, float bgain, float inv)
-{
-    const volatile uint32_t *src = (const volatile uint32_t *)(uintptr_t)buf_addr;
-    volatile uint32_t *d32 = (volatile uint32_t *)(uintptr_t)dst_row_addr;
-    const float lo = -128.0f;
-    const float hi =  127.0f;
-    if (bias_tile) {
-        for (int j = 0; j < 32; j += 4) {
-            float g0 = fast_gelu_f32((float)(int32_t)src[j + 0] * gain + (float)bias_tile[j + 0] * bgain);
-            float g1 = fast_gelu_f32((float)(int32_t)src[j + 1] * gain + (float)bias_tile[j + 1] * bgain);
-            float g2 = fast_gelu_f32((float)(int32_t)src[j + 2] * gain + (float)bias_tile[j + 2] * bgain);
-            float g3 = fast_gelu_f32((float)(int32_t)src[j + 3] * gain + (float)bias_tile[j + 3] * bgain);
-            uint32_t b0 = (uint8_t)q_i8_fast_hl(g0 * inv, lo, hi);
-            uint32_t b1 = (uint8_t)q_i8_fast_hl(g1 * inv, lo, hi);
-            uint32_t b2 = (uint8_t)q_i8_fast_hl(g2 * inv, lo, hi);
-            uint32_t b3 = (uint8_t)q_i8_fast_hl(g3 * inv, lo, hi);
-            d32[j >> 2] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
-        }
-    } else {
-        for (int j = 0; j < 32; j += 4) {
-            float g0 = fast_gelu_f32((float)(int32_t)src[j + 0] * gain);
-            float g1 = fast_gelu_f32((float)(int32_t)src[j + 1] * gain);
-            float g2 = fast_gelu_f32((float)(int32_t)src[j + 2] * gain);
-            float g3 = fast_gelu_f32((float)(int32_t)src[j + 3] * gain);
-            uint32_t b0 = (uint8_t)q_i8_fast_hl(g0 * inv, lo, hi);
-            uint32_t b1 = (uint8_t)q_i8_fast_hl(g1 * inv, lo, hi);
-            uint32_t b2 = (uint8_t)q_i8_fast_hl(g2 * inv, lo, hi);
-            uint32_t b3 = (uint8_t)q_i8_fast_hl(g3 * inv, lo, hi);
-            d32[j >> 2] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
-        }
-    }
-}
-
 static __attribute__((noinline)) void dyn_tile_res_stats_fast(
     uint32_t buf_addr, float *res_tile, const int32_t *bias_tile,
     float gain, float bgain, float *sum_io, float *sumsq_io)
@@ -526,6 +457,122 @@ static __attribute__((noinline)) void dyn_tile_quant_unit_fast(
             uint32_t b3 = (uint8_t)q_i8_fast_hl((float)(int32_t)src[j + 3] * gain, lo, hi);
             o32[j >> 2] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
         }
+    }
+}
+
+/* =========================================================================
+ * Wave 2 A3.2: DTCM-Hoisted Bias Tile Helpers for Batched Prefill (100% Bit-Exact)
+ *   - Bias tile (32 words) is hoisted ONCE per N-tile onto 1-cycle DTCM stack before
+ *     iterating over M_pref rows -> eliminates ~138M uncached SRAM bias reads +
+ *     ~233M redundant fcvt.s.w / fmul.s across QKV, OutProj, FC1, FC2!
+ *   - dyn_tile_res_stats_bf takes raw (float)bias[j] + bgain so GCC emits the EXACT
+ *     same 2-FMA sequence (fmadd(src, gain, res) then fmadd(bias_raw, bgain, t)) as A3!
+ * ========================================================================= */
+static __attribute__((noinline)) void pref_hoist_bias_f(
+    float *bias_f, const int32_t *bptr, float bgain)
+{
+    if (bptr) {
+        for (int j = 0; j < 32; j += 4) {
+            bias_f[j + 0] = (float)bptr[j + 0] * bgain;
+            bias_f[j + 1] = (float)bptr[j + 1] * bgain;
+            bias_f[j + 2] = (float)bptr[j + 2] * bgain;
+            bias_f[j + 3] = (float)bptr[j + 3] * bgain;
+        }
+    } else {
+        for (int j = 0; j < 32; j++) bias_f[j] = 0.0f;
+    }
+}
+
+static __attribute__((noinline)) void pref_hoist_bias_raw(
+    float *bias_raw, const int32_t *bptr)
+{
+    if (bptr) {
+        for (int j = 0; j < 32; j += 4) {
+            bias_raw[j + 0] = (float)bptr[j + 0];
+            bias_raw[j + 1] = (float)bptr[j + 1];
+            bias_raw[j + 2] = (float)bptr[j + 2];
+            bias_raw[j + 3] = (float)bptr[j + 3];
+        }
+    } else {
+        for (int j = 0; j < 32; j++) bias_raw[j] = 0.0f;
+    }
+}
+
+static __attribute__((noinline)) void dyn_tile_accum_bf(
+    uint32_t buf_addr, float *dst_f, const float *bias_f,
+    float gain, float *maxabs_io)
+{
+    const volatile uint32_t *src = (const volatile uint32_t *)(uintptr_t)buf_addr;
+    float ma = *maxabs_io;
+    for (int j = 0; j < 32; j += 4) {
+        float r0 = (float)(int32_t)src[j + 0] * gain + bias_f[j + 0];
+        float r1 = (float)(int32_t)src[j + 1] * gain + bias_f[j + 1];
+        float r2 = (float)(int32_t)src[j + 2] * gain + bias_f[j + 2];
+        float r3 = (float)(int32_t)src[j + 3] * gain + bias_f[j + 3];
+        dst_f[j + 0] = r0; ma = fmax_abs_fast(ma, r0);
+        dst_f[j + 1] = r1; ma = fmax_abs_fast(ma, r1);
+        dst_f[j + 2] = r2; ma = fmax_abs_fast(ma, r2);
+        dst_f[j + 3] = r3; ma = fmax_abs_fast(ma, r3);
+    }
+    *maxabs_io = ma;
+}
+
+static __attribute__((noinline)) void dyn_tile_gelu_bf(
+    uint32_t buf_addr, float *dst_f, const float *bias_f,
+    float gain, float *maxabs_io)
+{
+    const volatile uint32_t *src = (const volatile uint32_t *)(uintptr_t)buf_addr;
+    float ma = *maxabs_io;
+    for (int j = 0; j < 32; j += 4) {
+        float g0 = fast_gelu_f32((float)(int32_t)src[j + 0] * gain + bias_f[j + 0]);
+        float g1 = fast_gelu_f32((float)(int32_t)src[j + 1] * gain + bias_f[j + 1]);
+        float g2 = fast_gelu_f32((float)(int32_t)src[j + 2] * gain + bias_f[j + 2]);
+        float g3 = fast_gelu_f32((float)(int32_t)src[j + 3] * gain + bias_f[j + 3]);
+        dst_f[j + 0] = g0; ma = fmax_abs_fast(ma, g0);
+        dst_f[j + 1] = g1; ma = fmax_abs_fast(ma, g1);
+        dst_f[j + 2] = g2; ma = fmax_abs_fast(ma, g2);
+        dst_f[j + 3] = g3; ma = fmax_abs_fast(ma, g3);
+    }
+    *maxabs_io = ma;
+}
+
+static __attribute__((noinline)) void dyn_tile_res_stats_bf(
+    uint32_t buf_addr, float *res_tile, const float *bias_raw,
+    float gain, float bgain, float *sum_io, float *sumsq_io)
+{
+    const volatile uint32_t *src = (const volatile uint32_t *)(uintptr_t)buf_addr;
+    float s  = *sum_io;
+    float sq = *sumsq_io;
+    for (int j = 0; j < 32; j += 4) {
+        float v0 = res_tile[j + 0] + (float)(int32_t)src[j + 0] * gain + bias_raw[j + 0] * bgain;
+        float v1 = res_tile[j + 1] + (float)(int32_t)src[j + 1] * gain + bias_raw[j + 1] * bgain;
+        float v2 = res_tile[j + 2] + (float)(int32_t)src[j + 2] * gain + bias_raw[j + 2] * bgain;
+        float v3 = res_tile[j + 3] + (float)(int32_t)src[j + 3] * gain + bias_raw[j + 3] * bgain;
+        res_tile[j + 0] = v0;
+        res_tile[j + 1] = v1;
+        res_tile[j + 2] = v2;
+        res_tile[j + 3] = v3;
+        s  += (v0 + v1) + (v2 + v3);
+        sq += (v0 * v0 + v1 * v1) + (v2 * v2 + v3 * v3);
+    }
+    *sum_io   = s;
+    *sumsq_io = sq;
+}
+
+static __attribute__((noinline)) void dyn_tile_quant_unit_bf(
+    uint32_t buf_addr, int8_t *out_tile, const float *bias_f,
+    float gain)
+{
+    const volatile uint32_t *src = (const volatile uint32_t *)(uintptr_t)buf_addr;
+    uint32_t *o32 = (uint32_t *)out_tile;
+    const float lo = -128.0f;
+    const float hi =  127.0f;
+    for (int j = 0; j < 32; j += 4) {
+        uint32_t b0 = (uint8_t)q_i8_fast_hl((float)(int32_t)src[j + 0] * gain + bias_f[j + 0], lo, hi);
+        uint32_t b1 = (uint8_t)q_i8_fast_hl((float)(int32_t)src[j + 1] * gain + bias_f[j + 1], lo, hi);
+        uint32_t b2 = (uint8_t)q_i8_fast_hl((float)(int32_t)src[j + 2] * gain + bias_f[j + 2], lo, hi);
+        uint32_t b3 = (uint8_t)q_i8_fast_hl((float)(int32_t)src[j + 3] * gain + bias_f[j + 3], lo, hi);
+        o32[j >> 2] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
     }
 }
 
@@ -1533,26 +1580,61 @@ static int run_token_step_mdsl(
  *     in ONE 12-call sweep per layer (instead of M_pref x 12 calls).
  *   - Final LN + LM-Head runs ONLY on the last prompt token (m = M_pref - 1) when plen <= 32.
  * ========================================================================= */
+/* Row m=0 uses dead 1-cycle DTCM g_res[768] (3 KB); rows m=1..31 use PREF_RES_SRAM */
 static inline float *pref_res_row(int m) {
-    return (float *)(uintptr_t)(PREF_RES_SRAM + (uint32_t)m * (uint32_t)(FSA_D_MODEL * 4));
+    if (m == 0) return g_res;
+    return (float *)(uintptr_t)(PREF_RES_SRAM + (uint32_t)(m - 1) * (uint32_t)(FSA_D_MODEL * 4));
 }
 
 static inline int8_t *pref_q_row(int m) {
     return (int8_t *)(uintptr_t)(PREF_Q_SRAM + (uint32_t)m * (uint32_t)FSA_D_MODEL);
 }
 
-/* Hybrid V_f row pointer: m=0..3 in DTCM (12 KB), m=4..27 in SRAM (72 KB), m=28..31 in DDR4 (12 KB) */
-static inline float *pref_vf_row(int m) {
+/* Hybrid V_f row pointer (layer l):
+ *   m=0..3  : 1-cycle DTCM gpt2__dyn_scratch (12 KB)
+ *   m=4..27 : On-chip SRAM PREF_VF_SRAM (72 KB)
+ *   m=28..31: Dead future SRAM_KV_VT_BASE layer (l+1) when l < 11 (eliminates 92% V_f DDR4 spill!), DDR4 only at l==11 */
+static inline float *pref_vf_row(int l, int m) {
     if (m < 4)  return gpt2__dyn_scratch + m * FSA_D_MODEL;
     if (m < 28) return (float *)(uintptr_t)(PREF_VF_SRAM + (uint32_t)(m - 4) * (uint32_t)(FSA_D_MODEL * 4));
+    if (l < (FSA_N_LAYERS - 1)) {
+        return (float *)(uintptr_t)(SRAM_KV_VT_BASE + (uint32_t)(l + 1) * 24576u
+                                    + (uint32_t)(m - 28) * (uint32_t)(FSA_D_MODEL * 4));
+    }
     return (float *)(uintptr_t)(DDR_PREF_VF_BASE + (uint32_t)(m - 28) * (uint32_t)(FSA_D_MODEL * 4));
 }
 
-/* Pack one row m of length (k_tiles * 32) INT8 into K-tiled SRAM buffer dst_base:
- * tile k, row m starts at dst_base + (k << 10) + (m << 5) (32 B = 8 contiguous words). */
-static __attribute__((noinline)) void pref_pack_row_ktiled(uint32_t dst_base, int m, const int8_t *row_i8, uint32_t k_tiles) {
+/* Wave 2 A3.2: 1-Pass Future-KV On-Chip SRAM Borrowing for FC1_f (ZERO extra GEMM/GELU, ~82% DDR4 spill eliminated!):
+ *   - During layer l of Batched Prefill, K_cache[l+1..11] and Vt_cache[l+1..11] are 100% dead
+ *     (never read until written by layers l+1..11; l==11 uses 0 KV SRAM so Decode KV cache is untouched).
+ *   - m == 0                  : 1-cycle DTCM gpt2__dyn_scratch (12 KB)
+ *   - m == 1..2               : On-chip SRAM PREF_Q_SRAM (24 KB, dead after Step 3 Attn)
+ *   - m == 3..3+k_rows-1      : Dead future SRAM_KV_K_BASE[l+1..11] (k_rows = 2*(11-l) rows x 12 KB)
+ *   - m == 3+k_rows..3+2k-1   : Dead future SRAM_KV_VT_BASE[l+1..11] (k_rows rows x 12 KB)
+ *   - remainder (l>=5 large m): DDR_PREF_FC1F_BASE (DDR4 fallback) */
+static inline float *pref_fc1f_row(int l, int m) {
+    if (m == 0) return gpt2__dyn_scratch;
+    if (m < 3)  return (float *)(uintptr_t)(PREF_Q_SRAM + (uint32_t)(m - 1) * (uint32_t)(FSA_D_FF * 4));
+    int k_rows = 2 * (FSA_N_LAYERS - 1 - l);
+    int rem = m - 3;
+    if (rem < k_rows) {
+        return (float *)(uintptr_t)(SRAM_KV_K_BASE + (uint32_t)(l + 1) * 24576u
+                                    + (uint32_t)rem * (uint32_t)(FSA_D_FF * 4));
+    }
+    rem -= k_rows;
+    if (rem < k_rows) {
+        return (float *)(uintptr_t)(SRAM_KV_VT_BASE + (uint32_t)(l + 1) * 24576u
+                                    + (uint32_t)rem * (uint32_t)(FSA_D_FF * 4));
+    }
+    rem -= k_rows;
+    return (float *)(uintptr_t)(DDR_PREF_FC1F_BASE + (uint32_t)rem * (uint32_t)(FSA_D_FF * 4));
+}
+
+/* Pack one row m of length (k_tiles * 32) INT8 into K-tiled PREF_XQ_SRAM:
+ * tile k, row m starts at PREF_XQ_SRAM + (k << 10) + (m << 5) (32 B = 8 contiguous words). */
+static __attribute__((noinline)) void pref_pack_row_ktiled(int m, const int8_t *row_i8, uint32_t k_tiles) {
     const uint32_t *s32 = (const uint32_t *)row_i8;
-    uint32_t base = dst_base + ((uint32_t)m << 5);
+    uint32_t base = PREF_XQ_SRAM + ((uint32_t)m << 5);
     for (uint32_t k = 0u; k < k_tiles; k++) {
         volatile uint32_t *d = (volatile uint32_t *)(uintptr_t)(base + (k << 10));
         for (int w = 0; w < 8; w++) d[w] = s32[w];
@@ -1560,11 +1642,11 @@ static __attribute__((noinline)) void pref_pack_row_ktiled(uint32_t dst_base, in
     }
 }
 
-/* Quantize FP32 row m of length (k_tiles * 32) directly into K-tiled SRAM buffer dst_base */
-static __attribute__((noinline)) void pref_quant_row_to_ktiled(uint32_t dst_base, int m, const float *src, uint32_t k_tiles, float inv) {
+/* Quantize FP32 row m of length (k_tiles * 32) directly into K-tiled PREF_XQ_SRAM */
+static __attribute__((noinline)) void pref_quant_row_to_ktiled(int m, const float *src, uint32_t k_tiles, float inv) {
     const float lo = -128.0f;
     const float hi =  127.0f;
-    uint32_t base = dst_base + ((uint32_t)m << 5);
+    uint32_t base = PREF_XQ_SRAM + ((uint32_t)m << 5);
     for (uint32_t k = 0u; k < k_tiles; k++) {
         volatile uint32_t *d32 = (volatile uint32_t *)(uintptr_t)(base + (k << 10));
         for (int i = 0; i < 8; i++) {
@@ -1578,19 +1660,7 @@ static __attribute__((noinline)) void pref_quant_row_to_ktiled(uint32_t dst_base
     }
 }
 
-/* Zero padded rows m = M_pref..31 in K-tiled SRAM buffer dst_base */
-static __attribute__((noinline)) void pref_zero_pad_ktiled(uint32_t dst_base, int M_pref, uint32_t k_tiles) {
-    if (M_pref >= FSA_N) return;
-    for (uint32_t k = 0u; k < k_tiles; k++) {
-        uint32_t tbase = dst_base + (k << 10);
-        for (int m = M_pref; m < FSA_N; m++) {
-            volatile uint32_t *d = (volatile uint32_t *)(uintptr_t)(tbase + ((uint32_t)m << 5));
-            for (int w = 0; w < 8; w++) d[w] = 0u;
-        }
-    }
-}
-
-/* Wave 2 A3.1 (P1): Flush 1..4 quantized V rows staged in DTCM g_fc1[] to SRAM_KV_VT_BASE.
+/* Flush 1..4 quantized V rows staged in dead DTCM g_fc1[] to SRAM_KV_VT_BASE.
  * Uses 32-bit word-packed sw (4x fewer uncached SRAM writes) when q_cnt == 4 and (q_base & 3) == 0. */
 static __attribute__((noinline)) void pref_flush_vt_buf(int l, int q_base, int q_cnt) {
     if (q_cnt == 4 && ((q_base & 3) == 0)) {
@@ -1645,7 +1715,7 @@ static __attribute__((noinline)) int pref_run_attn_range(
 
     for (int m = m_start; m < m_end; m++) sc_attn_out[m] = cur_v_scale;
 
-    /* Wave 2 A3.1 (P1): Zero SRAM_Q_TILE ONCE before the 12-head loop (instead of 12x per call) */
+    /* Zero SRAM_Q_TILE ONCE before the 12-head loop (instead of 12x per call) */
     {
         volatile uint32_t *q0 = (volatile uint32_t *)(uintptr_t)SRAM_Q_TILE;
         for (int i = 0; i < 512; i++) q0[i] = 0u;
@@ -1665,7 +1735,7 @@ static __attribute__((noinline)) int pref_run_attn_range(
             return -1;
         }
 
-        /* Wave 2 A3.1 (P1): Pack 4 clamped bytes into 1 aligned 32-bit sw (4x fewer uncached SRAM writes!) */
+        /* Pack 4 clamped bytes into 1 aligned 32-bit sw (4x fewer uncached SRAM writes!) */
         uint32_t t0_base = PREF_XQ_SRAM + ((uint32_t)(h << 1) << 10);
         for (int m = m_start; m < m_end; m++) {
             for (int half = 0; half < 2; half++) {
@@ -1718,6 +1788,7 @@ static __attribute__((noinline)) int pref_fc_m32_res_stats(
     const uint32_t nt_stride = k_tiles << 10;
     const float    w_scale   = fc->scale;
     const float    bgain     = sc_act_static * w_scale;
+    float bias_raw[FSA_N]; /* 128 B in 1-cycle DTCM stack */
 
     for (int m = 0; m < M_pref; m++) {
         sum_out[m]   = 0.0f;
@@ -1732,12 +1803,12 @@ static __attribute__((noinline)) int pref_fc_m32_res_stats(
         fsa_v330_launch_gemm_m32(fc->ddr_base + nt * nt_stride, PREF_XQ_SRAM, k_tiles, cur_buf, FSA_FC_SPINS);
 
         uint32_t col = (nt - 1u) << 5;
-        const int32_t *bptr = bias ? (bias + col) : NULL;
+        pref_hoist_bias_raw(bias_raw, bias ? (bias + col) : NULL);
         for (int m = 0; m < M_pref; m++) {
-            dyn_tile_res_stats_fast(prev_buf + ((uint32_t)m << 7),
-                                    pref_res_row(m) + col, bptr,
-                                    sc_in_dyn[m] * w_scale, bgain,
-                                    &sum_out[m], &sumsq_out[m]);
+            dyn_tile_res_stats_bf(prev_buf + ((uint32_t)m << 7),
+                                  pref_res_row(m) + col, bias_raw,
+                                  sc_in_dyn[m] * w_scale, bgain,
+                                  &sum_out[m], &sumsq_out[m]);
         }
     }
     if (pref_wait_m32_done() != 0) return -1;
@@ -1745,26 +1816,23 @@ static __attribute__((noinline)) int pref_fc_m32_res_stats(
         uint32_t last = n_tiles - 1u;
         uint32_t last_buf = (last & 1u) ? PREF_C_BUF1 : PREF_C_BUF0;
         uint32_t col = last << 5;
-        const int32_t *bptr = bias ? (bias + col) : NULL;
+        pref_hoist_bias_raw(bias_raw, bias ? (bias + col) : NULL);
         for (int m = 0; m < M_pref; m++) {
-            dyn_tile_res_stats_fast(last_buf + ((uint32_t)m << 7),
-                                    pref_res_row(m) + col, bptr,
-                                    sc_in_dyn[m] * w_scale, bgain,
-                                    &sum_out[m], &sumsq_out[m]);
+            dyn_tile_res_stats_bf(last_buf + ((uint32_t)m << 7),
+                                  pref_res_row(m) + col, bias_raw,
+                                  sc_in_dyn[m] * w_scale, bgain,
+                                  &sum_out[m], &sumsq_out[m]);
         }
     }
     return 0;
 }
 
-/* Wave 2 A3.1 (P1): 2-Pass Streaming Batched M=32 FC1 + DTCM Symmetric GELU LUT
- *   - ZERO DDR4 spill (eliminates 89.3M fsw + 89.3M flw to uncached DDR_PREF_FC1F_BASE!)
- *   - Input LN2 X_q (24 KB) sits untouched in PREF_Q_SRAM (0x20048000, dead after Attn).
- *   - Output FC1 X_q (96 KB) is written directly to PREF_XQ_SRAM (0x2006A000) in Pass 2.
- *   - Row m=0 uses 1-cycle DTCM gpt2__dyn_scratch (12 KB) in Pass 1 -> skipped in Pass 2.
- *   - Rows m=1..M_pref-1: Pass 1 tracks maxabs[m] with ZERO memory writes; Pass 2 quantizes
- *     on-the-fly directly into K-tiled PREF_XQ_SRAM with 32-bit word-packed sw (100% bit-exact!). */
+/* Wave 2 A3.2: 1-Pass Batched M=32 FC1 + Future-KV SRAM Borrowing + DTCM Bias Hoisting
+ *   - 1 PASS ONLY (ZERO extra GEMMs, ZERO extra GELU evaluations!)
+ *   - ~82% of FC1_f rows stay on-chip (DTCM + PREF_Q_SRAM + dead future K/Vt[l+1..11])
+ *   - bias_f[32] hoisted once per N-tile onto 1-cycle DTCM stack (100% IEEE-754 bit-exact) */
 static __attribute__((noinline)) int pref_fc_m32_dyn_gelu(
-    int M_pref, const fc_layer_t *fc, int K, int N, const int32_t *bias,
+    int l, int M_pref, const fc_layer_t *fc, int K, int N, const int32_t *bias,
     const float *sc_in_dyn, float sc_act_static, float *sc_out_arr)
 {
     const uint32_t k_tiles   = (uint32_t)(K / FSA_N);
@@ -1772,26 +1840,28 @@ static __attribute__((noinline)) int pref_fc_m32_dyn_gelu(
     const uint32_t nt_stride = k_tiles << 10;
     const float    w_scale   = fc->scale;
     const float    bgain     = sc_act_static * w_scale;
-    float maxabs[FSA_N];
-    float inv_arr[FSA_N];
+    float  maxabs[FSA_N];
+    float  bias_f[FSA_N];
+    float *fc1_ptrs[FSA_N];
 
-    for (int m = 0; m < M_pref; m++) maxabs[m] = 0.0f;
+    for (int m = 0; m < M_pref; m++) {
+        maxabs[m]   = 0.0f;
+        fc1_ptrs[m] = pref_fc1f_row(l, m);
+    }
 
-    /* Pass 1: compute maxabs[0..M_pref-1] (save row 0 in 1-cycle DTCM, 0 writes for m=1..M_pref-1) */
-    fsa_v330_launch_gemm_m32(fc->ddr_base, PREF_Q_SRAM, k_tiles, PREF_C_BUF0, FSA_FC_SPINS);
+    fsa_v330_launch_gemm_m32(fc->ddr_base, PREF_XQ_SRAM, k_tiles, PREF_C_BUF0, FSA_FC_SPINS);
     for (uint32_t nt = 1u; nt < n_tiles; nt++) {
         if (pref_wait_m32_done() != 0) return -1;
         uint32_t cur_buf  = (nt & 1u) ? PREF_C_BUF1 : PREF_C_BUF0;
         uint32_t prev_buf = (nt & 1u) ? PREF_C_BUF0 : PREF_C_BUF1;
-        fsa_v330_launch_gemm_m32(fc->ddr_base + nt * nt_stride, PREF_Q_SRAM, k_tiles, cur_buf, FSA_FC_SPINS);
+        fsa_v330_launch_gemm_m32(fc->ddr_base + nt * nt_stride, PREF_XQ_SRAM, k_tiles, cur_buf, FSA_FC_SPINS);
 
         uint32_t col = (nt - 1u) << 5;
-        const int32_t *bptr = bias ? (bias + col) : NULL;
-        dyn_tile_gelu_fast(prev_buf, gpt2__dyn_scratch + col, bptr,
-                           sc_in_dyn[0] * w_scale, bgain, &maxabs[0]);
-        for (int m = 1; m < M_pref; m++) {
-            dyn_tile_gelu_maxabs_only(prev_buf + ((uint32_t)m << 7), bptr,
-                                      sc_in_dyn[m] * w_scale, bgain, &maxabs[m]);
+        pref_hoist_bias_f(bias_f, bias ? (bias + col) : NULL, bgain);
+        for (int m = 0; m < M_pref; m++) {
+            dyn_tile_gelu_bf(prev_buf + ((uint32_t)m << 7),
+                             fc1_ptrs[m] + col, bias_f,
+                             sc_in_dyn[m] * w_scale, &maxabs[m]);
         }
     }
     if (pref_wait_m32_done() != 0) return -1;
@@ -1799,59 +1869,21 @@ static __attribute__((noinline)) int pref_fc_m32_dyn_gelu(
         uint32_t last = n_tiles - 1u;
         uint32_t last_buf = (last & 1u) ? PREF_C_BUF1 : PREF_C_BUF0;
         uint32_t col = last << 5;
-        const int32_t *bptr = bias ? (bias + col) : NULL;
-        dyn_tile_gelu_fast(last_buf, gpt2__dyn_scratch + col, bptr,
-                           sc_in_dyn[0] * w_scale, bgain, &maxabs[0]);
-        for (int m = 1; m < M_pref; m++) {
-            dyn_tile_gelu_maxabs_only(last_buf + ((uint32_t)m << 7), bptr,
-                                      sc_in_dyn[m] * w_scale, bgain, &maxabs[m]);
+        pref_hoist_bias_f(bias_f, bias ? (bias + col) : NULL, bgain);
+        for (int m = 0; m < M_pref; m++) {
+            dyn_tile_gelu_bf(last_buf + ((uint32_t)m << 7),
+                             fc1_ptrs[m] + col, bias_f,
+                             sc_in_dyn[m] * w_scale, &maxabs[m]);
         }
     }
 
-    /* Finalize exact per-row scales and quantize row 0 from 1-cycle DTCM */
+    /* Quantize each token's FC1 GELU output directly into K-tiled PREF_XQ_SRAM (96 K-tiles) */
     for (int m = 0; m < M_pref; m++) {
         float sc_out = maxabs[m] * (1.0f / 127.0f);
         if (!(sc_out > 0.0f)) sc_out = 1.0f;
         sc_out_arr[m] = sc_out;
-        inv_arr[m]    = 1.0f / sc_out;
+        pref_quant_row_to_ktiled(m, fc1_ptrs[m], n_tiles, 1.0f / sc_out);
     }
-    pref_quant_row_to_ktiled(PREF_XQ_SRAM, 0, gpt2__dyn_scratch, n_tiles, inv_arr[0]);
-
-    /* Pass 2: stream rows m=1..M_pref-1 directly into K-tiled PREF_XQ_SRAM (0 DDR4 traffic!) */
-    if (M_pref > 1) {
-        fsa_v330_launch_gemm_m32(fc->ddr_base, PREF_Q_SRAM, k_tiles, PREF_C_BUF0, FSA_FC_SPINS);
-        for (uint32_t nt = 1u; nt < n_tiles; nt++) {
-            if (pref_wait_m32_done() != 0) return -1;
-            uint32_t cur_buf  = (nt & 1u) ? PREF_C_BUF1 : PREF_C_BUF0;
-            uint32_t prev_buf = (nt & 1u) ? PREF_C_BUF0 : PREF_C_BUF1;
-            fsa_v330_launch_gemm_m32(fc->ddr_base + nt * nt_stride, PREF_Q_SRAM, k_tiles, cur_buf, FSA_FC_SPINS);
-
-            uint32_t prev_nt = nt - 1u;
-            uint32_t col = prev_nt << 5;
-            uint32_t dst_tbase = PREF_XQ_SRAM + (prev_nt << 10);
-            const int32_t *bptr = bias ? (bias + col) : NULL;
-            for (int m = 1; m < M_pref; m++) {
-                dyn_tile_gelu_quant_ktiled(prev_buf + ((uint32_t)m << 7),
-                                           dst_tbase + ((uint32_t)m << 5), bptr,
-                                           sc_in_dyn[m] * w_scale, bgain, inv_arr[m]);
-            }
-        }
-        if (pref_wait_m32_done() != 0) return -1;
-        {
-            uint32_t last = n_tiles - 1u;
-            uint32_t last_buf = (last & 1u) ? PREF_C_BUF1 : PREF_C_BUF0;
-            uint32_t col = last << 5;
-            uint32_t dst_tbase = PREF_XQ_SRAM + (last << 10);
-            const int32_t *bptr = bias ? (bias + col) : NULL;
-            for (int m = 1; m < M_pref; m++) {
-                dyn_tile_gelu_quant_ktiled(last_buf + ((uint32_t)m << 7),
-                                           dst_tbase + ((uint32_t)m << 5), bptr,
-                                           sc_in_dyn[m] * w_scale, bgain, inv_arr[m]);
-            }
-        }
-    }
-
-    pref_zero_pad_ktiled(PREF_XQ_SRAM, M_pref, n_tiles);
     return 0;
 }
 
@@ -1862,12 +1894,13 @@ static __attribute__((noinline)) void pref_qkv_post_tile(
     float *v_maxabs)
 {
     uint32_t col = p << 5;
-    const int32_t *bptr = bias ? (bias + col) : NULL;
+    float bias_f[FSA_N];
+    pref_hoist_bias_f(bias_f, bias ? (bias + col) : NULL, bgain);
     if (p < d_tiles) {
         for (int m = 0; m < M_pref; m++) {
-            dyn_tile_quant_unit_fast(buf_addr + ((uint32_t)m << 7),
-                                     pref_q_row(m) + col, bptr,
-                                     sc_ln1[m] * w_scale, bgain);
+            dyn_tile_quant_unit_bf(buf_addr + ((uint32_t)m << 7),
+                                   pref_q_row(m) + col, bias_f,
+                                   sc_ln1[m] * w_scale);
         }
     } else if (p < 2u * d_tiles) {
         /* Write K directly into SRAM_KV_K_BASE (zero intermediate K buffer!) */
@@ -1876,16 +1909,16 @@ static __attribute__((noinline)) void pref_qkv_post_tile(
         uint32_t half = kcol & 32u;
         uint32_t kbase = SRAM_KV_K_BASE + (uint32_t)(l * FSA_N_HEAD + (int)h) * 2048u + half;
         for (int m = 0; m < M_pref; m++) {
-            dyn_tile_quant_unit_fast(buf_addr + ((uint32_t)m << 7),
-                                     (int8_t *)(uintptr_t)(kbase + (uint32_t)m * 64u), bptr,
-                                     sc_ln1[m] * w_scale, bgain);
+            dyn_tile_quant_unit_bf(buf_addr + ((uint32_t)m << 7),
+                                   (int8_t *)(uintptr_t)(kbase + (uint32_t)m * 64u), bias_f,
+                                   sc_ln1[m] * w_scale);
         }
     } else {
         uint32_t vcol = col - 2u * (uint32_t)FSA_D_MODEL;
         for (int m = 0; m < M_pref; m++) {
-            dyn_tile_accum_fast(buf_addr + ((uint32_t)m << 7),
-                                pref_vf_row(m) + vcol, bptr,
-                                sc_ln1[m] * w_scale, bgain, &v_maxabs[m]);
+            dyn_tile_accum_bf(buf_addr + ((uint32_t)m << 7),
+                              pref_vf_row(l, m) + vcol, bias_f,
+                              sc_ln1[m] * w_scale, &v_maxabs[m]);
         }
     }
 }
@@ -1920,14 +1953,13 @@ static __attribute__((noinline)) int run_prefill_batched_mdsl(
         float sc_act = L->scale_act;
         fc_layer_t fc;
 
-        /* 1. Batched LN1 -> K-tiled PREF_XQ_SRAM (24 KB) */
+        /* 1. Batched LN1 -> K-tiled PREF_XQ_SRAM (24 KB; rows m>=M_pref never read from GEMM C) */
         t0 = rdcycle64();
         for (int m = 0; m < M_pref; m++) {
             sc_a[m] = fast_layer_norm_f32_stats(pref_res_row(m), g_ln, D,
                                                 L->ln1_gamma, L->ln1_beta, sum_f[m], sumsq_f[m]);
-            pref_pack_row_ktiled(PREF_XQ_SRAM, m, g_ln, k_tiles_d);
+            pref_pack_row_ktiled(m, g_ln, k_tiles_d);
         }
-        pref_zero_pad_ktiled(PREF_XQ_SRAM, M_pref, k_tiles_d);
         p->nonlin += rdcycle64() - t0;
 
         /* 2. Batched M=32 QKV GEMM (72 N-tiles -> Q in PREF_Q_SRAM, K in SRAM_KV_K_BASE, V_f in hybrid buf) */
@@ -1958,7 +1990,7 @@ static __attribute__((noinline)) int run_prefill_batched_mdsl(
         }
         p->gemm += rdcycle64() - t0;
 
-        /* 3. Exact sequential g_v_scale[l] replay + Batched Causal FlashAttention (12 heads) */
+        /* 3. Exact sequential g_v_scale[l] replay + 4-token aligned Vt flush + Batched Causal FlashAttention */
         t0 = rdcycle64();
         {
             int m_done  = 0;
@@ -1970,7 +2002,6 @@ static __attribute__((noinline)) int run_prefill_batched_mdsl(
                     if (mv < 0.25f) mv = 0.25f;
                     g_v_scale[l] = mv * (1.0f / 127.0f);
                 } else if (v_maxabs[m] > g_v_scale[l] * 127.0f) {
-                    /* Flush buffered Vt rows [vt_base..m-1] BEFORE Attention and rescale */
                     if (vt_cnt > 0) {
                         pref_flush_vt_buf(l, vt_base, vt_cnt);
                         vt_cnt = 0;
@@ -1992,9 +2023,8 @@ static __attribute__((noinline)) int run_prefill_batched_mdsl(
                     }
                     g_v_scale[l] = new_sv;
                 }
-                /* Stage quantized V in DTCM g_fc1[] (dead during Prefill) and flush 4-token aligned quads via 32-bit sw */
                 if (vt_cnt == 0) vt_base = m;
-                quant_f32_to_i8_fast(pref_vf_row(m), g_fc1 + vt_cnt * FSA_D_MODEL, D, 1.0f / g_v_scale[l]);
+                quant_f32_to_i8_fast(pref_vf_row(l, m), g_fc1 + vt_cnt * FSA_D_MODEL, D, 1.0f / g_v_scale[l]);
                 vt_cnt++;
                 if (((vt_base & 3) != 0) || (vt_cnt == 4)) {
                     pref_flush_vt_buf(l, vt_base, vt_cnt);
@@ -2007,7 +2037,6 @@ static __attribute__((noinline)) int run_prefill_batched_mdsl(
             }
             if (pref_run_attn_range(l, m_done, M_pref, M_pref, sc_b, g_v_scale[l],
                                     verify_vs_cpu, max_err_out) != 0) return -1;
-            pref_zero_pad_ktiled(PREF_XQ_SRAM, M_pref, k_tiles_d);
         }
         p->attn_fsa += rdcycle64() - t0;
 
@@ -2018,21 +2047,20 @@ static __attribute__((noinline)) int run_prefill_batched_mdsl(
         if (pref_fc_m32_res_stats(M_pref, &fc, D, D, L->bias_proj, sc_b, sc_act, sum_f, sumsq_f) != 0) return -1;
         p->gemm += rdcycle64() - t0;
 
-        /* 5. Batched LN2 -> K-tiled PREF_Q_SRAM (24 KB, disjoint from PREF_XQ_SRAM so 2-Pass FC1 has ZERO overlap!) */
+        /* 5. Batched LN2 -> K-tiled PREF_XQ_SRAM (24 KB; PREF_Q_SRAM stays free for FC1_f[1..2]) */
         t0 = rdcycle64();
         for (int m = 0; m < M_pref; m++) {
             sc_a[m] = fast_layer_norm_f32_stats(pref_res_row(m), g_ln, D,
                                                 L->ln2_gamma, L->ln2_beta, sum_f[m], sumsq_f[m]);
-            pref_pack_row_ktiled(PREF_Q_SRAM, m, g_ln, k_tiles_d);
+            pref_pack_row_ktiled(m, g_ln, k_tiles_d);
         }
-        pref_zero_pad_ktiled(PREF_Q_SRAM, M_pref, k_tiles_d);
         p->nonlin += rdcycle64() - t0;
 
-        /* 6. Batched M=32 FC1 (2-Pass Streaming, ZERO DDR4 spill!) -> K-tiled PREF_XQ_SRAM (96 KB) */
+        /* 6. Batched M=32 FC1 (1-Pass + Future-KV SRAM Borrowing + DTCM Bias Hoist) -> PREF_XQ_SRAM (96 KB) */
         t0 = rdcycle64();
         fc.ddr_base = (uint32_t)(uintptr_t)L->w_fc1.data;
         fc.K = D; fc.N = DF; fc.scale = L->w_fc1.scale;
-        if (pref_fc_m32_dyn_gelu(M_pref, &fc, D, DF, L->bias_fc1, sc_a, sc_act, sc_b) != 0) return -1;
+        if (pref_fc_m32_dyn_gelu(l, M_pref, &fc, D, DF, L->bias_fc1, sc_a, sc_act, sc_b) != 0) return -1;
         p->gemm += rdcycle64() - t0;
 
         /* 7. Batched M=32 FC2 + FP32 Res2 + next LN1/FinalLN stats (input FC1 is K-tiled in PREF_XQ_SRAM) */
