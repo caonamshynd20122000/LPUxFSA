@@ -5,10 +5,11 @@
 *.tar.gz
 *.dcp
 
-# Allow versioned prebuilt firmware binaries (.bin/.elf) for ws3 <-> ws2 sync
+# Allow versioned prebuilt firmware binaries (.bin/.elf) and compressed bitstream bundles for ws3 <-> ws2 sync
 !firmware_releases/
 !firmware_releases/**/*.bin
 !firmware_releases/**/*.elf
+!firmware_releases/**/*.tar.gz
 *.ltx
 *.vcd
 *.fst
