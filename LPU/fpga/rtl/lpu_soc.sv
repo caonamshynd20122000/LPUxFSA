@@ -915,9 +915,9 @@ input clk_i,
   );
 
   // -------------------------------------------------------------------------
-  // WP1 (v107_wp1): axi_sys_{bid,bresp,rid,rresp,rlast} are now driven by
-  // fsa_ktile_sequencer i_fsa_sequencer inline between i_tlul_axi4_bridge
-  // and AXI4FSA i_fsa.
+  // [Beta] - Hephaestus (v108_beta_hephaestus): axi_sys_{bid,bresp,rid,rresp,rlast}
+  // are driven by i_axi_sys_demux (routing Branch 0 -> i_fsa_sequencer -> i_fsa
+  // and Branch 1 -> i_fsa_epilogue).
   // -------------------------------------------------------------------------
 
   // -------------------------------------------------------------------------
@@ -977,7 +977,8 @@ input clk_i,
   logic               fsa_irq_raw;
   logic               fsa_wr_busy;
 
-  // fsa_wide_dma -> Chisel `fsa_sram` (128-bit AXI4)
+  // [Beta] - Hephaestus: fsa_wide_dma (Port 0, high prio) + fsa_epilogue (Port 1)
+  //   -> i_fsa_sram_arb (axi4_arb2_128) -> Chisel `fsa_sram` (128-bit AXI4)
   logic         fsa_sram_awvalid, fsa_sram_awready, fsa_sram_wvalid, fsa_sram_wready, fsa_sram_wlast, fsa_sram_bvalid, fsa_sram_bready;
   logic         fsa_sram_arvalid, fsa_sram_arready, fsa_sram_rvalid, fsa_sram_rready, fsa_sram_rlast;
   logic [3:0]   fsa_sram_awid, fsa_sram_bid, fsa_sram_arid, fsa_sram_rid;
@@ -987,6 +988,26 @@ input clk_i,
   logic [1:0]   fsa_sram_awburst, fsa_sram_arburst, fsa_sram_bresp, fsa_sram_rresp;
   logic [127:0] fsa_sram_wdata, fsa_sram_rdata;
   logic [15:0]  fsa_sram_wstrb;
+
+  logic         wdma_sram_awvalid, wdma_sram_awready, wdma_sram_wvalid, wdma_sram_wready, wdma_sram_wlast, wdma_sram_bvalid, wdma_sram_bready;
+  logic         wdma_sram_arvalid, wdma_sram_arready, wdma_sram_rvalid, wdma_sram_rready, wdma_sram_rlast;
+  logic [3:0]   wdma_sram_awid, wdma_sram_bid, wdma_sram_arid, wdma_sram_rid;
+  logic [31:0]  wdma_sram_awaddr, wdma_sram_araddr;
+  logic [7:0]   wdma_sram_awlen, wdma_sram_arlen;
+  logic [2:0]   wdma_sram_awsize, wdma_sram_arsize;
+  logic [1:0]   wdma_sram_awburst, wdma_sram_arburst, wdma_sram_bresp, wdma_sram_rresp;
+  logic [127:0] wdma_sram_wdata, wdma_sram_rdata;
+  logic [15:0]  wdma_sram_wstrb;
+
+  logic         epi_sram_awvalid, epi_sram_awready, epi_sram_wvalid, epi_sram_wready, epi_sram_wlast, epi_sram_bvalid, epi_sram_bready;
+  logic         epi_sram_arvalid, epi_sram_arready, epi_sram_rvalid, epi_sram_rready, epi_sram_rlast;
+  logic [3:0]   epi_sram_awid, epi_sram_bid, epi_sram_arid, epi_sram_rid;
+  logic [31:0]  epi_sram_awaddr, epi_sram_araddr;
+  logic [7:0]   epi_sram_awlen, epi_sram_arlen;
+  logic [2:0]   epi_sram_awsize, epi_sram_arsize;
+  logic [1:0]   epi_sram_awburst, epi_sram_arburst, epi_sram_bresp, epi_sram_rresp;
+  logic [127:0] epi_sram_wdata, epi_sram_rdata;
+  logic [15:0]  epi_sram_wstrb;
 
   fsa_wide_dma i_fsa_wide_dma (
     .clk             (clk_i),
@@ -1039,35 +1060,354 @@ input clk_i,
     .m_ddr_rdata     (io_fsa_ddr_rdata),
     .m_ddr_rresp     (io_fsa_ddr_rresp),
     .m_ddr_rlast     (io_fsa_ddr_rlast),
-    .m_sram_awvalid  (fsa_sram_awvalid),
-    .m_sram_awready  (fsa_sram_awready),
-    .m_sram_awid     (fsa_sram_awid),
-    .m_sram_awaddr   (fsa_sram_awaddr),
-    .m_sram_awlen    (fsa_sram_awlen),
-    .m_sram_awsize   (fsa_sram_awsize),
-    .m_sram_awburst  (fsa_sram_awburst),
-    .m_sram_wvalid   (fsa_sram_wvalid),
-    .m_sram_wready   (fsa_sram_wready),
-    .m_sram_wdata    (fsa_sram_wdata),
-    .m_sram_wstrb    (fsa_sram_wstrb),
-    .m_sram_wlast    (fsa_sram_wlast),
-    .m_sram_bvalid   (fsa_sram_bvalid),
-    .m_sram_bready   (fsa_sram_bready),
-    .m_sram_bid      (fsa_sram_bid),
-    .m_sram_bresp    (fsa_sram_bresp),
-    .m_sram_arvalid  (fsa_sram_arvalid),
-    .m_sram_arready  (fsa_sram_arready),
-    .m_sram_arid     (fsa_sram_arid),
-    .m_sram_araddr   (fsa_sram_araddr),
-    .m_sram_arlen    (fsa_sram_arlen),
-    .m_sram_arsize   (fsa_sram_arsize),
-    .m_sram_arburst  (fsa_sram_arburst),
-    .m_sram_rvalid   (fsa_sram_rvalid),
-    .m_sram_rready   (fsa_sram_rready),
-    .m_sram_rid      (fsa_sram_rid),
-    .m_sram_rdata    (fsa_sram_rdata),
-    .m_sram_rresp    (fsa_sram_rresp),
-    .m_sram_rlast    (fsa_sram_rlast)
+    .m_sram_awvalid  (wdma_sram_awvalid),
+    .m_sram_awready  (wdma_sram_awready),
+    .m_sram_awid     (wdma_sram_awid),
+    .m_sram_awaddr   (wdma_sram_awaddr),
+    .m_sram_awlen    (wdma_sram_awlen),
+    .m_sram_awsize   (wdma_sram_awsize),
+    .m_sram_awburst  (wdma_sram_awburst),
+    .m_sram_wvalid   (wdma_sram_wvalid),
+    .m_sram_wready   (wdma_sram_wready),
+    .m_sram_wdata    (wdma_sram_wdata),
+    .m_sram_wstrb    (wdma_sram_wstrb),
+    .m_sram_wlast    (wdma_sram_wlast),
+    .m_sram_bvalid   (wdma_sram_bvalid),
+    .m_sram_bready   (wdma_sram_bready),
+    .m_sram_bid      (wdma_sram_bid),
+    .m_sram_bresp    (wdma_sram_bresp),
+    .m_sram_arvalid  (wdma_sram_arvalid),
+    .m_sram_arready  (wdma_sram_arready),
+    .m_sram_arid     (wdma_sram_arid),
+    .m_sram_araddr   (wdma_sram_araddr),
+    .m_sram_arlen    (wdma_sram_arlen),
+    .m_sram_arsize   (wdma_sram_arsize),
+    .m_sram_arburst  (wdma_sram_arburst),
+    .m_sram_rvalid   (wdma_sram_rvalid),
+    .m_sram_rready   (wdma_sram_rready),
+    .m_sram_rid      (wdma_sram_rid),
+    .m_sram_rdata    (wdma_sram_rdata),
+    .m_sram_rresp    (wdma_sram_rresp),
+    .m_sram_rlast    (wdma_sram_rlast)
+  );
+
+  // [Beta] - Hephaestus: 128-bit SRAM Arbiter (Port 0: wide_dma high prio, Port 1: epilogue)
+  axi4_arb2_128 #(
+    .ADDR_W         (32),
+    .DATA_W         (128),
+    .ID_W           (4),
+    .M0_BURST_QUOTA (8)
+  ) i_fsa_sram_arb (
+    .clk_i      (clk_i),
+    .rst_ni     (rst_n),
+    // Master 0: i_fsa_wide_dma (HIGH PRIORITY)
+    .m0_awvalid (wdma_sram_awvalid),
+    .m0_awready (wdma_sram_awready),
+    .m0_awaddr  (wdma_sram_awaddr),
+    .m0_awid    (wdma_sram_awid),
+    .m0_awlen   (wdma_sram_awlen),
+    .m0_awsize  (wdma_sram_awsize),
+    .m0_awburst (wdma_sram_awburst),
+    .m0_wvalid  (wdma_sram_wvalid),
+    .m0_wready  (wdma_sram_wready),
+    .m0_wdata   (wdma_sram_wdata),
+    .m0_wstrb   (wdma_sram_wstrb),
+    .m0_wlast   (wdma_sram_wlast),
+    .m0_bvalid  (wdma_sram_bvalid),
+    .m0_bready  (wdma_sram_bready),
+    .m0_bid     (wdma_sram_bid),
+    .m0_bresp   (wdma_sram_bresp),
+    .m0_arvalid (wdma_sram_arvalid),
+    .m0_arready (wdma_sram_arready),
+    .m0_araddr  (wdma_sram_araddr),
+    .m0_arid    (wdma_sram_arid),
+    .m0_arlen   (wdma_sram_arlen),
+    .m0_arsize  (wdma_sram_arsize),
+    .m0_arburst (wdma_sram_arburst),
+    .m0_rvalid  (wdma_sram_rvalid),
+    .m0_rready  (wdma_sram_rready),
+    .m0_rdata   (wdma_sram_rdata),
+    .m0_rid     (wdma_sram_rid),
+    .m0_rresp   (wdma_sram_rresp),
+    .m0_rlast   (wdma_sram_rlast),
+    // Master 1: i_fsa_epilogue (burst <= 8 beats)
+    .m1_awvalid (epi_sram_awvalid),
+    .m1_awready (epi_sram_awready),
+    .m1_awaddr  (epi_sram_awaddr),
+    .m1_awid    (epi_sram_awid),
+    .m1_awlen   (epi_sram_awlen),
+    .m1_awsize  (epi_sram_awsize),
+    .m1_awburst (epi_sram_awburst),
+    .m1_wvalid  (epi_sram_wvalid),
+    .m1_wready  (epi_sram_wready),
+    .m1_wdata   (epi_sram_wdata),
+    .m1_wstrb   (epi_sram_wstrb),
+    .m1_wlast   (epi_sram_wlast),
+    .m1_bvalid  (epi_sram_bvalid),
+    .m1_bready  (epi_sram_bready),
+    .m1_bid     (epi_sram_bid),
+    .m1_bresp   (epi_sram_bresp),
+    .m1_arvalid (epi_sram_arvalid),
+    .m1_arready (epi_sram_arready),
+    .m1_araddr  (epi_sram_araddr),
+    .m1_arid    (epi_sram_arid),
+    .m1_arlen   (epi_sram_arlen),
+    .m1_arsize  (epi_sram_arsize),
+    .m1_arburst (epi_sram_arburst),
+    .m1_rvalid  (epi_sram_rvalid),
+    .m1_rready  (epi_sram_rready),
+    .m1_rdata   (epi_sram_rdata),
+    .m1_rid     (epi_sram_rid),
+    .m1_rresp   (epi_sram_rresp),
+    .m1_rlast   (epi_sram_rlast),
+    // Slave: i_chisel_subsystem.io_fsa_sram_axi_*
+    .s_awvalid  (fsa_sram_awvalid),
+    .s_awready  (fsa_sram_awready),
+    .s_awaddr   (fsa_sram_awaddr),
+    .s_awid     (fsa_sram_awid),
+    .s_awlen    (fsa_sram_awlen),
+    .s_awsize   (fsa_sram_awsize),
+    .s_awburst  (fsa_sram_awburst),
+    .s_wvalid   (fsa_sram_wvalid),
+    .s_wready   (fsa_sram_wready),
+    .s_wdata    (fsa_sram_wdata),
+    .s_wstrb    (fsa_sram_wstrb),
+    .s_wlast    (fsa_sram_wlast),
+    .s_bvalid   (fsa_sram_bvalid),
+    .s_bready   (fsa_sram_bready),
+    .s_bid      (fsa_sram_bid),
+    .s_bresp    (fsa_sram_bresp),
+    .s_arvalid  (fsa_sram_arvalid),
+    .s_arready  (fsa_sram_arready),
+    .s_araddr   (fsa_sram_araddr),
+    .s_arid     (fsa_sram_arid),
+    .s_arlen    (fsa_sram_arlen),
+    .s_arsize   (fsa_sram_arsize),
+    .s_arburst  (fsa_sram_arburst),
+    .s_rvalid   (fsa_sram_rvalid),
+    .s_rready   (fsa_sram_rready),
+    .s_rdata    (fsa_sram_rdata),
+    .s_rid      (fsa_sram_rid),
+    .s_rresp    (fsa_sram_rresp),
+    .s_rlast    (fsa_sram_rlast)
+  );
+
+  // -------------------------------------------------------------------------
+  // [Beta] - Hephaestus: AXI4 32-bit MMIO Demux BEFORE i_fsa_sequencer
+  //   0x3000_0000..0x3000_00FF -> Branch 0: i_fsa_sequencer -> AXI4FSA i_fsa
+  //   0x3000_0100..0x3000_02FF & 0x3000_1000..0x3000_1FFF -> Branch 1: i_fsa_epilogue
+  // -------------------------------------------------------------------------
+  logic        seq_axi_awvalid, seq_axi_awready;
+  logic [31:0] seq_axi_awaddr;
+  logic [3:0]  seq_axi_awid;
+  logic [7:0]  seq_axi_awlen;
+  logic [2:0]  seq_axi_awsize;
+  logic [1:0]  seq_axi_awburst;
+  logic        seq_axi_wvalid,  seq_axi_wready;
+  logic [31:0] seq_axi_wdata;
+  logic [3:0]  seq_axi_wstrb;
+  logic        seq_axi_wlast;
+  logic        seq_axi_bvalid,  seq_axi_bready;
+  logic [3:0]  seq_axi_bid;
+  logic [1:0]  seq_axi_bresp;
+  logic        seq_axi_arvalid, seq_axi_arready;
+  logic [31:0] seq_axi_araddr;
+  logic [3:0]  seq_axi_arid;
+  logic [7:0]  seq_axi_arlen;
+  logic [2:0]  seq_axi_arsize;
+  logic [1:0]  seq_axi_arburst;
+  logic        seq_axi_rvalid,  seq_axi_rready;
+  logic [31:0] seq_axi_rdata;
+  logic [3:0]  seq_axi_rid;
+  logic [1:0]  seq_axi_rresp;
+  logic        seq_axi_rlast;
+
+  logic        epi_axi_awvalid, epi_axi_awready;
+  logic [31:0] epi_axi_awaddr;
+  logic [3:0]  epi_axi_awid;
+  logic [7:0]  epi_axi_awlen;
+  logic [2:0]  epi_axi_awsize;
+  logic [1:0]  epi_axi_awburst;
+  logic        epi_axi_wvalid,  epi_axi_wready;
+  logic [31:0] epi_axi_wdata;
+  logic [3:0]  epi_axi_wstrb;
+  logic        epi_axi_wlast;
+  logic        epi_axi_bvalid,  epi_axi_bready;
+  logic [3:0]  epi_axi_bid;
+  logic [1:0]  epi_axi_bresp;
+  logic        epi_axi_arvalid, epi_axi_arready;
+  logic [31:0] epi_axi_araddr;
+  logic [3:0]  epi_axi_arid;
+  logic [7:0]  epi_axi_arlen;
+  logic [2:0]  epi_axi_arsize;
+  logic [1:0]  epi_axi_arburst;
+  logic        epi_axi_rvalid,  epi_axi_rready;
+  logic [31:0] epi_axi_rdata;
+  logic [3:0]  epi_axi_rid;
+  logic [1:0]  epi_axi_rresp;
+  logic        epi_axi_rlast;
+
+  axi_sys_demux i_axi_sys_demux (
+    .clk_i           (clk_i),
+    .rst_ni          (rst_n),
+    // Upstream from i_tlul_axi4_bridge
+    .s_axi_awvalid   (axi_sys_awvalid),
+    .s_axi_awready   (axi_sys_awready),
+    .s_axi_awaddr    (axi_sys_awaddr),
+    .s_axi_awid      (axi_sys_awid),
+    .s_axi_awlen     (axi_sys_awlen),
+    .s_axi_awsize    (axi_sys_awsize),
+    .s_axi_awburst   (axi_sys_awburst),
+    .s_axi_wvalid    (axi_sys_wvalid),
+    .s_axi_wready    (axi_sys_wready),
+    .s_axi_wdata     (axi_sys_wdata),
+    .s_axi_wstrb     (axi_sys_wstrb),
+    .s_axi_wlast     (axi_sys_wlast),
+    .s_axi_bvalid    (axi_sys_bvalid),
+    .s_axi_bready    (axi_sys_bready),
+    .s_axi_bid       (axi_sys_bid),
+    .s_axi_bresp     (axi_sys_bresp),
+    .s_axi_arvalid   (axi_sys_arvalid),
+    .s_axi_arready   (axi_sys_arready),
+    .s_axi_araddr    (axi_sys_araddr),
+    .s_axi_arid      (axi_sys_arid),
+    .s_axi_arlen     (axi_sys_arlen),
+    .s_axi_arsize    (axi_sys_arsize),
+    .s_axi_arburst   (axi_sys_arburst),
+    .s_axi_rvalid    (axi_sys_rvalid),
+    .s_axi_rready    (axi_sys_rready),
+    .s_axi_rdata     (axi_sys_rdata),
+    .s_axi_rid       (axi_sys_rid),
+    .s_axi_rresp     (axi_sys_rresp),
+    .s_axi_rlast     (axi_sys_rlast),
+    // Branch 0 -> i_fsa_sequencer
+    .m0_axi_awvalid  (seq_axi_awvalid),
+    .m0_axi_awready  (seq_axi_awready),
+    .m0_axi_awaddr   (seq_axi_awaddr),
+    .m0_axi_awid     (seq_axi_awid),
+    .m0_axi_awlen    (seq_axi_awlen),
+    .m0_axi_awsize   (seq_axi_awsize),
+    .m0_axi_awburst  (seq_axi_awburst),
+    .m0_axi_wvalid   (seq_axi_wvalid),
+    .m0_axi_wready   (seq_axi_wready),
+    .m0_axi_wdata    (seq_axi_wdata),
+    .m0_axi_wstrb    (seq_axi_wstrb),
+    .m0_axi_wlast    (seq_axi_wlast),
+    .m0_axi_bvalid   (seq_axi_bvalid),
+    .m0_axi_bready   (seq_axi_bready),
+    .m0_axi_bid      (seq_axi_bid),
+    .m0_axi_bresp    (seq_axi_bresp),
+    .m0_axi_arvalid  (seq_axi_arvalid),
+    .m0_axi_arready  (seq_axi_arready),
+    .m0_axi_araddr   (seq_axi_araddr),
+    .m0_axi_arid     (seq_axi_arid),
+    .m0_axi_arlen    (seq_axi_arlen),
+    .m0_axi_arsize   (seq_axi_arsize),
+    .m0_axi_arburst  (seq_axi_arburst),
+    .m0_axi_rvalid   (seq_axi_rvalid),
+    .m0_axi_rready   (seq_axi_rready),
+    .m0_axi_rdata    (seq_axi_rdata),
+    .m0_axi_rid      (seq_axi_rid),
+    .m0_axi_rresp    (seq_axi_rresp),
+    .m0_axi_rlast    (seq_axi_rlast),
+    // Branch 1 -> i_fsa_epilogue
+    .m1_axi_awvalid  (epi_axi_awvalid),
+    .m1_axi_awready  (epi_axi_awready),
+    .m1_axi_awaddr   (epi_axi_awaddr),
+    .m1_axi_awid     (epi_axi_awid),
+    .m1_axi_awlen    (epi_axi_awlen),
+    .m1_axi_awsize   (epi_axi_awsize),
+    .m1_axi_awburst  (epi_axi_awburst),
+    .m1_axi_wvalid   (epi_axi_wvalid),
+    .m1_axi_wready   (epi_axi_wready),
+    .m1_axi_wdata    (epi_axi_wdata),
+    .m1_axi_wstrb    (epi_axi_wstrb),
+    .m1_axi_wlast    (epi_axi_wlast),
+    .m1_axi_bvalid   (epi_axi_bvalid),
+    .m1_axi_bready   (epi_axi_bready),
+    .m1_axi_bid      (epi_axi_bid),
+    .m1_axi_bresp    (epi_axi_bresp),
+    .m1_axi_arvalid  (epi_axi_arvalid),
+    .m1_axi_arready  (epi_axi_arready),
+    .m1_axi_araddr   (epi_axi_araddr),
+    .m1_axi_arid     (epi_axi_arid),
+    .m1_axi_arlen    (epi_axi_arlen),
+    .m1_axi_arsize   (epi_axi_arsize),
+    .m1_axi_arburst  (epi_axi_arburst),
+    .m1_axi_rvalid   (epi_axi_rvalid),
+    .m1_axi_rready   (epi_axi_rready),
+    .m1_axi_rdata    (epi_axi_rdata),
+    .m1_axi_rid      (epi_axi_rid),
+    .m1_axi_rresp    (epi_axi_rresp),
+    .m1_axi_rlast    (epi_axi_rlast)
+  );
+
+  // -------------------------------------------------------------------------
+  // [Beta] - Hephaestus: 4-Lane FP32 Epilogue & LayerNorm Hardware Engine
+  // -------------------------------------------------------------------------
+  fsa_epilogue_engine i_fsa_epilogue (
+    .clk_i          (clk_i),
+    .rst_ni         (rst_n),
+    // Control CSR Slave (0x3000_0100..0x3000_02FF + 0x3000_1000..0x3000_1FFF)
+    .s_axi_awvalid  (epi_axi_awvalid),
+    .s_axi_awready  (epi_axi_awready),
+    .s_axi_awaddr   (epi_axi_awaddr),
+    .s_axi_awid     (epi_axi_awid),
+    .s_axi_awlen    (epi_axi_awlen),
+    .s_axi_awsize   (epi_axi_awsize),
+    .s_axi_awburst  (epi_axi_awburst),
+    .s_axi_wvalid   (epi_axi_wvalid),
+    .s_axi_wready   (epi_axi_wready),
+    .s_axi_wdata    (epi_axi_wdata),
+    .s_axi_wstrb    (epi_axi_wstrb),
+    .s_axi_wlast    (epi_axi_wlast),
+    .s_axi_bvalid   (epi_axi_bvalid),
+    .s_axi_bready   (epi_axi_bready),
+    .s_axi_bid      (epi_axi_bid),
+    .s_axi_bresp    (epi_axi_bresp),
+    .s_axi_arvalid  (epi_axi_arvalid),
+    .s_axi_arready  (epi_axi_arready),
+    .s_axi_araddr   (epi_axi_araddr),
+    .s_axi_arid     (epi_axi_arid),
+    .s_axi_arlen    (epi_axi_arlen),
+    .s_axi_arsize   (epi_axi_arsize),
+    .s_axi_arburst  (epi_axi_arburst),
+    .s_axi_rvalid   (epi_axi_rvalid),
+    .s_axi_rready   (epi_axi_rready),
+    .s_axi_rdata    (epi_axi_rdata),
+    .s_axi_rid      (epi_axi_rid),
+    .s_axi_rresp    (epi_axi_rresp),
+    .s_axi_rlast    (epi_axi_rlast),
+    // Data Plane 128-bit SRAM Master (via i_fsa_sram_arb Port 1)
+    .m_sram_awvalid (epi_sram_awvalid),
+    .m_sram_awready (epi_sram_awready),
+    .m_sram_awaddr  (epi_sram_awaddr),
+    .m_sram_awid    (epi_sram_awid),
+    .m_sram_awlen   (epi_sram_awlen),
+    .m_sram_awsize  (epi_sram_awsize),
+    .m_sram_awburst (epi_sram_awburst),
+    .m_sram_wvalid  (epi_sram_wvalid),
+    .m_sram_wready  (epi_sram_wready),
+    .m_sram_wdata   (epi_sram_wdata),
+    .m_sram_wstrb   (epi_sram_wstrb),
+    .m_sram_wlast   (epi_sram_wlast),
+    .m_sram_bvalid  (epi_sram_bvalid),
+    .m_sram_bready  (epi_sram_bready),
+    .m_sram_bid     (epi_sram_bid),
+    .m_sram_bresp   (epi_sram_bresp),
+    .m_sram_arvalid (epi_sram_arvalid),
+    .m_sram_arready (epi_sram_arready),
+    .m_sram_araddr  (epi_sram_araddr),
+    .m_sram_arid    (epi_sram_arid),
+    .m_sram_arlen   (epi_sram_arlen),
+    .m_sram_arsize  (epi_sram_arsize),
+    .m_sram_arburst (epi_sram_arburst),
+    .m_sram_rvalid  (epi_sram_rvalid),
+    .m_sram_rready  (epi_sram_rready),
+    .m_sram_rdata   (epi_sram_rdata),
+    .m_sram_rid     (epi_sram_rid),
+    .m_sram_rresp   (epi_sram_rresp),
+    .m_sram_rlast   (epi_sram_rlast)
   );
 
   // -------------------------------------------------------------------------
@@ -1093,35 +1433,35 @@ input clk_i,
     .clk_i          (clk_i),
     .rst_ni         (rst_n),
 
-    .s_axi_awvalid  (axi_sys_awvalid),
-    .s_axi_awready  (axi_sys_awready),
-    .s_axi_awaddr   (axi_sys_awaddr),
-    .s_axi_awid     (axi_sys_awid),
-    .s_axi_awlen    (axi_sys_awlen),
-    .s_axi_awsize   (axi_sys_awsize),
-    .s_axi_awburst  (axi_sys_awburst),
-    .s_axi_wvalid   (axi_sys_wvalid),
-    .s_axi_wready   (axi_sys_wready),
-    .s_axi_wdata    (axi_sys_wdata),
-    .s_axi_wstrb    (axi_sys_wstrb),
-    .s_axi_wlast    (axi_sys_wlast),
-    .s_axi_bvalid   (axi_sys_bvalid),
-    .s_axi_bready   (axi_sys_bready),
-    .s_axi_bid      (axi_sys_bid),
-    .s_axi_bresp    (axi_sys_bresp),
-    .s_axi_arvalid  (axi_sys_arvalid),
-    .s_axi_arready  (axi_sys_arready),
-    .s_axi_araddr   (axi_sys_araddr),
-    .s_axi_arid     (axi_sys_arid),
-    .s_axi_arlen    (axi_sys_arlen),
-    .s_axi_arsize   (axi_sys_arsize),
-    .s_axi_arburst  (axi_sys_arburst),
-    .s_axi_rvalid   (axi_sys_rvalid),
-    .s_axi_rready   (axi_sys_rready),
-    .s_axi_rdata    (axi_sys_rdata),
-    .s_axi_rid      (axi_sys_rid),
-    .s_axi_rresp    (axi_sys_rresp),
-    .s_axi_rlast    (axi_sys_rlast),
+    .s_axi_awvalid  (seq_axi_awvalid),
+    .s_axi_awready  (seq_axi_awready),
+    .s_axi_awaddr   (seq_axi_awaddr),
+    .s_axi_awid     (seq_axi_awid),
+    .s_axi_awlen    (seq_axi_awlen),
+    .s_axi_awsize   (seq_axi_awsize),
+    .s_axi_awburst  (seq_axi_awburst),
+    .s_axi_wvalid   (seq_axi_wvalid),
+    .s_axi_wready   (seq_axi_wready),
+    .s_axi_wdata    (seq_axi_wdata),
+    .s_axi_wstrb    (seq_axi_wstrb),
+    .s_axi_wlast    (seq_axi_wlast),
+    .s_axi_bvalid   (seq_axi_bvalid),
+    .s_axi_bready   (seq_axi_bready),
+    .s_axi_bid      (seq_axi_bid),
+    .s_axi_bresp    (seq_axi_bresp),
+    .s_axi_arvalid  (seq_axi_arvalid),
+    .s_axi_arready  (seq_axi_arready),
+    .s_axi_araddr   (seq_axi_araddr),
+    .s_axi_arid     (seq_axi_arid),
+    .s_axi_arlen    (seq_axi_arlen),
+    .s_axi_arsize   (seq_axi_arsize),
+    .s_axi_arburst  (seq_axi_arburst),
+    .s_axi_rvalid   (seq_axi_rvalid),
+    .s_axi_rready   (seq_axi_rready),
+    .s_axi_rdata    (seq_axi_rdata),
+    .s_axi_rid      (seq_axi_rid),
+    .s_axi_rresp    (seq_axi_rresp),
+    .s_axi_rlast    (seq_axi_rlast),
 
     .m_axi_awvalid  (fsa_cfg_awvalid),
     .m_axi_awready  (fsa_cfg_awready),

@@ -27,7 +27,7 @@ proc envdef {name default} {
 }
 
 set target_freq  [envdef TARGET_FREQ_MHZ "100"]
-set bit_rev      [envdef BIT_REV "v107_wp1"]
+set bit_rev      [envdef BIT_REV "v108_beta_hephaestus"]
 set build_jobs   [envdef BUILD_JOBS "2"]
 set project_name "lpu_vcu118_${bit_rev}_v330_${target_freq}m"
 set project_dir  "./vivado_vcu118_${bit_rev}_v330_${target_freq}m"
@@ -267,6 +267,9 @@ read_verilog -sv ${root}/fpga/rtl/tlul128_to_axi4_256bit_bridge.sv
 read_verilog -sv ${root}/fpga/rtl/ddr4_axi_mux.sv
 read_verilog -sv ${root}/fpga/rtl/fsa_wide_dma.sv
 read_verilog -sv ${root}/fpga/rtl/fsa_ktile_sequencer.sv
+read_verilog -sv ${root}/fpga/rtl/axi_sys_demux.sv
+read_verilog -sv ${root}/fpga/rtl/axi4_arb2_128.sv
+read_verilog -sv ${root}/fpga/rtl/fsa_epilogue_engine.sv
 read_verilog -sv ${root}/fpga/rtl/autoboot.sv
 read_verilog -sv ${root}/fpga/rtl/clk_table.sv
 
@@ -291,6 +294,7 @@ set_property include_dirs [list \
     ${gs}/lowrisc_prim_util_memload_0/rtl \
     ${gs}/lowrisc_prim_fifo_0/rtl \
     ${root}/hdl/verilog/fsa \
+    ${root}/fpga/rtl \
 ] [get_filesets sources_1]
 
 set_property top chip_vcu118 [get_filesets sources_1]
